@@ -9,5 +9,13 @@ pinned: false
 license: mit
 short_description: a calculator for browser
 ---
+# Browser Calculator
+- Runs fully in browser. Has all the features of the pre-installed calculator on Windows(and more) at a fraction of the resource usage
 
-Check out the configuration reference at https://huggingface.co/docs/hub/spaces-config-reference
+## Single HTML File to Download?
+Its at: https://huggingface.co/spaces/tungsten-fern/html-browser-calculator
+
+## Roadmap:
+- Allow offline mode for currencies
+- Allow more complex equations
+- Add any tiny features not replicated from default installed calculator
