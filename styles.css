@@ -116,9 +116,12 @@ svg {
 }
 
 .brand-text {
-  font-size: 1.02rem;
+  max-width: 145px;
+  font-size: 0.98rem;
   font-weight: 650;
   letter-spacing: -0.015em;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
 }
 
 .mode-nav {
@@ -252,6 +255,10 @@ svg {
   margin: 4px 0 0;
   color: var(--muted);
   font-size: 0.82rem;
+}
+
+.topbar-brand {
+  display: none;
 }
 
 .topbar-actions {
@@ -880,6 +887,90 @@ input.conv-input:focus {
   color: rgba(140, 151, 168, 0.75);
   font-size: 0.74rem;
   text-align: center;
+}
+
+.site-footer {
+  width: 100%;
+  max-width: 760px;
+  margin: auto auto 0;
+  padding-top: 18px;
+  border-top: 1px solid var(--line-soft);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 18px;
+  color: var(--muted);
+  font-size: 0.74rem;
+  line-height: 1.5;
+}
+
+.footer-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+  font-size: 0.78rem;
+  font-weight: 650;
+}
+
+.footer-brand .brand-mark {
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  font-size: 0.7rem;
+  box-shadow: none;
+}
+
+.footer-credit {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  overflow-wrap: anywhere;
+}
+
+.footer-credit strong {
+  color: var(--text);
+  font-weight: 650;
+}
+
+.footer-credit a {
+  color: var(--muted);
+  text-decoration: none;
+  border-bottom: 1px solid transparent;
+}
+
+.footer-credit a:hover {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+}
+
+.footer-sep {
+  opacity: 0.45;
+}
+
+.credit-made,
+.credit-contact {
+  display: inline;
+}
+
+@media (max-width: 640px) {
+  .site-footer {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .footer-credit {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+  }
+
+  .footer-sep {
+    display: none;
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -1515,6 +1606,20 @@ input.conv-input:focus {
 
   .brand {
     display: none;
+  }
+
+  .topbar-brand {
+    display: block;
+    margin-bottom: 2px;
+    color: var(--accent);
+    font-size: 0.5rem;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    line-height: 1.2;
+    text-transform: uppercase;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .mode-nav {

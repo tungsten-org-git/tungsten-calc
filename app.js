@@ -36,6 +36,7 @@ import {
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
+const APP_NAME = 'Tungsten Calculator';
 
 const STORE = {
   get(key, fallback) {
@@ -485,7 +486,7 @@ function sizeClass(text) {
 
 function render() {
   const meta = MODES[state.mode];
-  document.title = state.mode === 'standard' ? 'Calculator' : `Calculator — ${meta.title}`;
+  document.title = state.mode === 'standard' ? APP_NAME : `${APP_NAME} — ${meta.title}`;
   const keepButton = $('#keep-on-top');
   if (keepButton) keepButton.hidden = state.mode !== 'standard';
   $('#mode-title').textContent = meta.title;
@@ -1641,7 +1642,7 @@ function miniMarkup() {
   ).join('');
   return `<div class="mini-app">
     <div class="mini-head">
-      <span class="mini-title"><span class="mini-dot"></span>Calculator</span>
+      <span class="mini-title"><span class="mini-dot"></span>${APP_NAME}</span>
       <button type="button" class="mini-close" data-mini-close aria-label="Close compact calculator">×</button>
     </div>
     <div class="mini-display">
@@ -1723,7 +1724,7 @@ async function openMini() {
           pip.document.head.append(node.cloneNode(true));
         }
       }
-      pip.document.title = 'Calculator — Keep on top';
+      pip.document.title = `${APP_NAME} — Keep on top`;
       pip.document.body.className = 'mini-body';
       pip.document.body.innerHTML = miniMarkup();
       attachMini(pip.document.body);
