@@ -4,6 +4,7 @@ emoji: 📚
 colorFrom: purple
 colorTo: red
 sdk: static
+app_file: optimal/index.html
 pinned: false
 license: mit
 short_description: a calculator for browser
