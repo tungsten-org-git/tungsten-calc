@@ -6,11 +6,13 @@ import {
   formatNumber,
   WORD_SIZES,
   BASE_INFO,
+  evaluateExpression,
 } from './calc.js';
 import {
   getCategory,
   getUnit,
   convertValue,
+  comparisonText,
   fetchFiatRates,
   fetchCryptoPrices,
   fetchStockPrices,
@@ -52,6 +54,69 @@ const STORE = {
     }
   },
 };
+
+async function copyText(text) {
+  const value = String(text);
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(value);
+      return true;
+    }
+  } catch {
+    /* fall through to the old clipboard path */
+  }
+  try {
+    const area = document.createElement('textarea');
+    area.value = value;
+    area.setAttribute('readonly', '');
+    area.style.position = 'fixed';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.select();
+    const ok = document.execCommand('copy');
+    area.remove();
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+function formatAge(savedAt) {
+  if (!savedAt) return 'saved copy';
+  const minutes = Math.max(0, Math.round((Date.now() - savedAt) / 60000));
+  if (minutes < 1) return 'just saved';
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 48) return `${hours} h ago`;
+  return `${Math.round(hours / 24)} d ago`;
+}
+
+function applyTheme(theme, persist = true) {
+  const next = theme === 'light' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = next;
+  const button = $('#theme-toggle');
+  if (button) {
+    const label = button.querySelector('span');
+    if (label) label.textContent = next === 'light' ? 'Dark' : 'Light';
+    button.setAttribute('aria-label', `Switch to ${next === 'light' ? 'dark' : 'light'} mode`);
+    button.title = `Switch to ${next === 'light' ? 'dark' : 'light'} mode`;
+  }
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.content = next === 'light' ? '#f4f7fb' : '#0d1016';
+  if (persist) STORE.set('calc.theme', next);
+}
+
+function initTheme() {
+  const saved = STORE.get('calc.theme', null);
+  const system = window.matchMedia?.('(prefers-color-scheme: light)')?.matches ? 'light' : 'dark';
+  applyTheme(saved === 'light' || saved === 'dark' ? saved : system, false);
+  $('#theme-toggle')?.addEventListener('click', () => {
+    applyTheme(document.documentElement.dataset.theme === 'light' ? 'dark' : 'light');
+  });
+}
+
+let miniRoot = null;
+let pipWindow = null;
 
 const MODES = {
   standard: { title: 'Standard', sub: 'Basic arithmetic', pane: 'calc', display: 'Standard' },
@@ -103,7 +168,7 @@ const state = {
       sources: '',
       note: '',
       loading: false,
-      stockError: false,
+      cached: false,
       savedAt: 0,
     },
   },
@@ -176,6 +241,7 @@ const SCI_FN_KEYS = [
   { label: 'INV', action: 'inv-toggle', cls: 'key--fn', id: 'sci-inv', title: 'Inverse functions' },
   { label: 'HYP', action: 'hyp-toggle', cls: 'key--fn', id: 'sci-hyp', title: 'Hyperbolic functions' },
   { label: 'EXP', action: 'exp', cls: 'key--fn', title: 'Enter an exponent' },
+  { label: 'F-E', action: 'fe-toggle', cls: 'key--fn', id: 'sci-fe', title: 'Scientific notation' },
   { label: 'sin', action: 'trig', value: 'sin', cls: 'key--fn', trig: 'sin' },
   { label: 'cos', action: 'trig', value: 'cos', cls: 'key--fn', trig: 'cos' },
   { label: 'tan', action: 'trig', value: 'tan', cls: 'key--fn', trig: 'tan' },
@@ -340,6 +406,9 @@ function handleBasic(calc, action, value) {
       case 'angle':
         calc.toggleAngle();
         break;
+      case 'fe-toggle':
+        calc.fe = !calc.fe;
+        break;
       default:
         break;
     }
@@ -417,6 +486,8 @@ function sizeClass(text) {
 function render() {
   const meta = MODES[state.mode];
   document.title = state.mode === 'standard' ? 'Calculator' : `Calculator — ${meta.title}`;
+  const keepButton = $('#keep-on-top');
+  if (keepButton) keepButton.hidden = state.mode !== 'standard';
   $('#mode-title').textContent = meta.title;
   $('#mode-sub').textContent = meta.sub;
   $$('.mode-btn').forEach((btn) => {
@@ -437,6 +508,8 @@ function render() {
     $('#bit-grid').hidden = state.mode !== 'programmer';
     $('#mem-row').hidden = false;
     $('#display-mode').textContent = meta.display;
+    const progExtra = $('#prog-extra');
+    if (progExtra) progExtra.hidden = state.mode !== 'programmer';
     if (state.mode === 'programmer') renderProgrammer();
     else renderBasic();
   } else if (meta.pane === 'graph') {
@@ -493,6 +566,7 @@ function updateSciButtons(calc) {
   if (angleBtn) angleBtn.textContent = calc.angle;
   $('#sci-inv')?.classList.toggle('key--active', inv);
   $('#sci-hyp')?.classList.toggle('key--active', hyp);
+  $('#sci-fe')?.classList.toggle('key--active', Boolean(calc.fe));
 }
 
 const PROG_SYMBOLS = {
@@ -504,6 +578,8 @@ const PROG_SYMBOLS = {
   and: 'AND',
   or: 'OR',
   xor: 'XOR',
+  nand: 'NAND',
+  nor: 'NOR',
   lsh: 'LSH',
   rsh: 'RSH',
 };
@@ -726,6 +802,60 @@ function closeDrawer() {
   if (ui.lastFocus && document.contains(ui.lastFocus)) ui.lastFocus.focus();
 }
 
+function startMemoryEdit(li, index, value) {
+  li.classList.add('is-editing');
+  li.replaceChildren();
+
+  const form = document.createElement('form');
+  form.className = 'memory-edit';
+
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.inputMode = 'decimal';
+  input.value = String(value);
+  input.setAttribute('aria-label', `Memory M${index + 1} value`);
+
+  const cancel = document.createElement('button');
+  cancel.type = 'button';
+  cancel.textContent = 'Cancel';
+
+  const save = document.createElement('button');
+  save.type = 'submit';
+  save.className = 'is-primary';
+  save.textContent = 'Save';
+
+  form.append(input, cancel, save);
+
+  const commit = () => {
+    const next = Number(input.value.replace(/,/g, '').trim());
+    if (!Number.isFinite(next)) {
+      input.setAttribute('aria-invalid', 'true');
+      input.focus();
+      return;
+    }
+    state.memory[index] = next;
+    persistMemory();
+    renderDrawer();
+    renderMemoryBadges();
+  };
+
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    commit();
+  });
+  cancel.addEventListener('click', () => renderDrawer());
+  input.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      renderDrawer();
+    }
+  });
+
+  li.append(form);
+  input.focus();
+  input.select();
+}
+
 function renderDrawer() {
   const kind = state.drawer;
   if (!kind) return;
@@ -764,6 +894,20 @@ function renderDrawer() {
         }
       });
 
+      const copy = document.createElement('button');
+      copy.type = 'button';
+      copy.className = 'item-copy';
+      copy.textContent = '⧉';
+      copy.title = 'Copy result';
+      copy.setAttribute('aria-label', 'Copy result');
+      copy.addEventListener('click', async () => {
+        const ok = await copyText(entry.result);
+        copy.textContent = ok ? '✓' : '×';
+        setTimeout(() => {
+          copy.textContent = '⧉';
+        }, 900);
+      });
+
       const remove = document.createElement('button');
       remove.type = 'button';
       remove.className = 'item-delete';
@@ -775,7 +919,7 @@ function renderDrawer() {
         renderDrawer();
       });
 
-      li.append(main, remove);
+      li.append(main, copy, remove);
       return li;
     }),
   );
@@ -804,6 +948,14 @@ function renderDrawer() {
         closeDrawer();
       });
 
+      const edit = document.createElement('button');
+      edit.type = 'button';
+      edit.className = 'item-edit';
+      edit.textContent = '✎';
+      edit.title = 'Edit this value';
+      edit.setAttribute('aria-label', 'Edit this memory value');
+      edit.addEventListener('click', () => startMemoryEdit(li, index, value));
+
       const remove = document.createElement('button');
       remove.type = 'button';
       remove.className = 'item-delete';
@@ -816,7 +968,7 @@ function renderDrawer() {
         renderMemoryBadges();
       });
 
-      li.append(main, remove);
+      li.append(main, edit, remove);
       return li;
     }),
   );
@@ -868,9 +1020,6 @@ const DEFAULT_UNITS = {
   pressure: ['bar', 'psi'],
   angle: ['deg', 'rad'],
 };
-
-const savedStockKey = STORE.get('calc.stockKey', '');
-let stockKey = typeof savedStockKey === 'string' ? savedStockKey : '';
 
 function convertCategory() {
   if (state.converter.category === 'currency') {
@@ -958,20 +1107,20 @@ function initConverter() {
     updateConversion();
   });
   $('#rate-refresh').addEventListener('click', () => loadMoney(true));
-  $('#stock-key-save').addEventListener('click', () => {
-    const input = $('#stock-key');
-    const key = input.value.trim();
-    if (!key) return;
-    stockKey = key;
-    STORE.set('calc.stockKey', key);
-    input.value = '';
-    loadMoney(true);
-  });
-  $('#stock-key').addEventListener('keydown', (event) => {
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      $('#stock-key-save').click();
+  window.addEventListener('offline', () => {
+    if (state.converter.category !== 'currency') return;
+    const cached = STORE.get('calc.money.v1', null);
+    if (cached && cached.fiat) {
+      applyMoney(cached.fiat, cached.crypto, cached.stocks, cached.savedAt, {
+        cached: true,
+        fiatError: 'Offline. Showing saved prices.',
+      });
+    } else {
+      updateConversion();
     }
+  });
+  window.addEventListener('online', () => {
+    if (state.converter.category === 'currency') loadMoney(true);
   });
   updateConversion();
 }
@@ -992,7 +1141,7 @@ function selectCategory(id) {
   }
 }
 
-function applyMoney(fiat, crypto, stocks, savedAt, stockError = '', fiatError = '', cryptoError = '') {
+function applyMoney(fiat, crypto, stocks, savedAt, { stockError = '', fiatError = '', cryptoError = '', cached = false } = {}) {
   const money = state.converter.money;
   const built = buildMoneyUnits({
     fiatRates: fiat?.rates,
@@ -1004,11 +1153,12 @@ function applyMoney(fiat, crypto, stocks, savedAt, stockError = '', fiatError = 
   money.updated = fiat?.updated || '';
   money.sources = [fiat?.source, crypto?.source, stocks?.source].filter(Boolean).join(' · ');
   money.savedAt = savedAt || Date.now();
-  money.stockError = Boolean(stockError);
+  money.cached = Boolean(cached);
   const problems = [fiatError, cryptoError, stockError].filter(Boolean);
   const dateText = money.updated ? `Updated ${money.updated}` : 'Live data';
   const sourceText = money.sources ? ` · ${money.sources}` : '';
-  money.note = `${dateText}${sourceText}${problems.length ? ` · ${problems.join(' · ')}` : ''}`;
+  const cacheText = cached ? ` · Cached ${formatAge(money.savedAt)}` : '';
+  money.note = `${dateText}${sourceText}${cacheText}${problems.length ? ` · ${problems.join(' · ')}` : ''}`;
   rebuildUnits();
   updateConversion();
 }
@@ -1019,10 +1169,25 @@ async function loadMoney(force = false) {
   const cachedFiat = cached && cached.fiat ? cached.fiat : null;
   const cachedCrypto = cached && cached.crypto ? cached.crypto : null;
   const cachedStocks = cached && cached.stocks ? cached.stocks : null;
+  const hasCache = Boolean(cachedFiat && cachedFiat.rates);
 
-  if (!force && cachedFiat && cachedFiat.rates) {
-    applyMoney(cachedFiat, cachedCrypto, cachedStocks, cached.savedAt, cached.stockError || '');
+  if (!force && hasCache) {
+    applyMoney(cachedFiat, cachedCrypto, cachedStocks, cached.savedAt, { cached: true });
     if (Date.now() - (cached.savedAt || 0) < RATE_TTL) return;
+  }
+
+  if (navigator.onLine === false) {
+    if (hasCache) {
+      applyMoney(cachedFiat, cachedCrypto, cachedStocks, cached.savedAt, {
+        cached: true,
+        fiatError: 'Offline. Showing saved prices.',
+      });
+    } else {
+      money.note = 'Offline. No saved prices yet.';
+      money.cached = true;
+      updateConversion();
+    }
+    return;
   }
 
   if (money.loading) return;
@@ -1032,12 +1197,13 @@ async function loadMoney(force = false) {
   const results = await Promise.allSettled([
     fetchFiatRates(),
     fetchCryptoPrices(),
-    fetchStockPrices(stockKey),
+    fetchStockPrices(),
   ]);
 
   const fiat = results[0].status === 'fulfilled' ? results[0].value : cachedFiat;
   const crypto = results[1].status === 'fulfilled' ? results[1].value : cachedCrypto;
   const stocks = results[2].status === 'fulfilled' ? results[2].value : cachedStocks;
+
   const fiatError = results[0].status === 'rejected'
     ? `Live fiat rates unavailable${cachedFiat ? '. Using saved rates.' : '.'}`
     : '';
@@ -1046,23 +1212,32 @@ async function loadMoney(force = false) {
     : '';
   const stockError = results[2].status === 'rejected'
     ? `Live stock prices unavailable${cachedStocks ? '. Using saved prices.' : '.'}`
-    : (stocks && stocks.error) || '';
+    : '';
+  const cachedFallback = Boolean(
+    (results[0].status === 'rejected' && cachedFiat) ||
+    (results[1].status === 'rejected' && cachedCrypto) ||
+    (results[2].status === 'rejected' && cachedStocks),
+  );
 
   money.loading = false;
 
   if (!fiat && !crypto && !stocks) {
     money.note = [fiatError, cryptoError, stockError].filter(Boolean).join(' · ') || 'Could not load prices.';
-    money.stockError = Boolean(stockError);
+    money.cached = hasCache;
     updateConversion();
     return;
   }
 
-  applyMoney(fiat, crypto, stocks, Date.now(), stockError, fiatError, cryptoError);
+  applyMoney(fiat, crypto, stocks, Date.now(), {
+    stockError,
+    fiatError,
+    cryptoError,
+    cached: cachedFallback,
+  });
   STORE.set('calc.money.v1', {
     fiat,
     crypto,
     stocks,
-    stockError,
     savedAt: Date.now(),
   });
 }
@@ -1075,12 +1250,12 @@ function updateConversion() {
   const hint = $('#conv-hint');
   const note = $('#rate-note');
   const refresh = $('#rate-refresh');
-  const keyRow = $('#stock-key-row');
+  const compare = $('#conv-compare');
   note.classList.remove('is-error');
+  note.classList.toggle('is-cached', Boolean(money.cached));
 
   if (category.id === 'currency') {
     refresh.hidden = false;
-    if (keyRow) keyRow.hidden = !(!stockKey || money.stockError);
     if (money.loading && !money.usd) {
       note.textContent = 'Loading currencies, crypto and stocks…';
     } else if (money.note) {
@@ -1094,13 +1269,14 @@ function updateConversion() {
     }
   } else {
     refresh.hidden = true;
-    if (keyRow) keyRow.hidden = true;
     note.textContent = '';
+    note.classList.remove('is-cached');
   }
 
   if (!category.units.length) {
     $('#conv-to').textContent = '—';
     hint.textContent = category.name;
+    if (compare) compare.textContent = '';
     return;
   }
 
@@ -1116,6 +1292,7 @@ function updateConversion() {
   if (!Number.isFinite(value)) {
     output.textContent = '—';
     hint.textContent = category.name;
+    if (compare) compare.textContent = '';
     return;
   }
 
@@ -1125,9 +1302,18 @@ function updateConversion() {
     output.textContent = formatNumber(result, 12);
     const one = convertValue(1, category, from.id, to.id, usd);
     hint.textContent = `1 ${from.symbol} = ${formatNumber(one, 8)} ${to.symbol}`;
+    const baseId =
+      category.id === 'currency'
+        ? 'USD'
+        : category.id === 'temperature'
+          ? 'c'
+          : category.units.find((unit) => unit.factor === 1)?.id;
+    const baseValue = baseId ? convertValue(value, category, from.id, baseId, usd) : null;
+    if (compare) compare.textContent = baseValue === null ? '' : comparisonText(category.id, baseValue);
   } catch (error) {
     output.textContent = '—';
     hint.textContent = category.name;
+    if (compare) compare.textContent = '';
     if (!(error instanceof ConvertError)) throw error;
     if (category.id !== 'currency') note.textContent = error.message;
   }
@@ -1214,10 +1400,13 @@ function updateDateResults() {
     const years = Math.abs(diff.years);
     const months = Math.abs(diff.months);
     const days = Math.abs(diff.days);
+    const weeks = Math.floor(days / 7);
+    const restDays = days % 7;
     const parts = [];
     if (years) parts.push(plural(years, 'year'));
     if (months) parts.push(plural(months, 'month'));
-    if (days) parts.push(plural(days, 'day'));
+    if (weeks) parts.push(plural(weeks, 'week'));
+    if (restDays) parts.push(plural(restDays, 'day'));
     $('#diff-ymd').textContent = parts.length ? parts.join(', ') : 'Same date';
     $('#diff-days').textContent = formatNumber(Math.abs(diff.totalDays));
     $('#diff-weeks').textContent = formatNumber(Math.abs(diff.totalWeeks), 5);
@@ -1370,11 +1559,14 @@ function updateGraphReadout(info) {
   if (!readout) return;
   if (!info) {
     readout.textContent = 'Drag to move · scroll to zoom';
+    readout.title = '';
     return;
   }
   const xText = `x = ${formatGraphValue(info.x)}`;
   const values = info.values.slice(0, 2).map((item) => `y = ${formatGraphValue(item.y)}`);
-  readout.textContent = values.length ? `${xText} · ${values.join(' · ')}` : xText;
+  const featureText = info.feature ? ` · ${info.feature.short || info.feature.label}` : '';
+  readout.textContent = `${xText}${values.length ? ` · ${values.join(' · ')}` : ''}${featureText}`;
+  readout.title = info.feature ? info.feature.label : '';
 }
 
 function initGraph() {
@@ -1409,7 +1601,243 @@ function setMode(mode) {
   STORE.set('calc.mode', mode);
   ui.error = '';
   if (state.drawer) closeDrawer();
+  if (mode !== 'standard') closeMini();
   render();
+}
+
+/* ------------------------------------------------------------------ */
+/* Compact window, menu, theme and paste                               */
+/* ------------------------------------------------------------------ */
+
+const MINI_KEYS = [
+  { label: 'C', action: 'clear', cls: 'mini-fn' },
+  { label: '⌫', action: 'backspace', cls: 'mini-fn' },
+  { label: '%', action: 'percent', cls: 'mini-fn' },
+  { label: '÷', action: 'op', value: '/', cls: 'mini-op' },
+  { label: '7', action: 'digit', value: '7', cls: 'mini-num' },
+  { label: '8', action: 'digit', value: '8', cls: 'mini-num' },
+  { label: '9', action: 'digit', value: '9', cls: 'mini-num' },
+  { label: '×', action: 'op', value: '*', cls: 'mini-op' },
+  { label: '4', action: 'digit', value: '4', cls: 'mini-num' },
+  { label: '5', action: 'digit', value: '5', cls: 'mini-num' },
+  { label: '6', action: 'digit', value: '6', cls: 'mini-num' },
+  { label: '−', action: 'op', value: '-', cls: 'mini-op' },
+  { label: '1', action: 'digit', value: '1', cls: 'mini-num' },
+  { label: '2', action: 'digit', value: '2', cls: 'mini-num' },
+  { label: '3', action: 'digit', value: '3', cls: 'mini-num' },
+  { label: '+', action: 'op', value: '+', cls: 'mini-op' },
+  { label: '±', action: 'negate', cls: 'mini-fn' },
+  { label: '0', action: 'digit', value: '0', cls: 'mini-num' },
+  { label: '.', action: 'dot', cls: 'mini-num' },
+  { label: '=', action: 'equals', cls: 'mini-eq' },
+];
+
+function miniMarkup() {
+  const keys = MINI_KEYS.map(
+    (key) =>
+      `<button type="button" class="mini-key ${key.cls}" data-mini-action="${key.action}"${
+        key.value === undefined ? '' : ` data-mini-value="${key.value}"`
+      }>${key.label}</button>`,
+  ).join('');
+  return `<div class="mini-app">
+    <div class="mini-head">
+      <span class="mini-title"><span class="mini-dot"></span>Calculator</span>
+      <button type="button" class="mini-close" data-mini-close aria-label="Close compact calculator">×</button>
+    </div>
+    <div class="mini-display">
+      <div class="mini-expr" data-mini-expr>&nbsp;</div>
+      <div class="mini-value" data-mini-value>0</div>
+    </div>
+    <div class="mini-pad">${keys}</div>
+  </div>`;
+}
+
+function syncMini() {
+  const roots = [miniRoot, pipWindow?.document?.body].filter(Boolean);
+  for (const root of roots) {
+    const value = ui.error || state.basic.formattedValue;
+    const valueEl = root.querySelector('[data-mini-value]');
+    const exprEl = root.querySelector('[data-mini-expr]');
+    if (valueEl) valueEl.textContent = value;
+    if (exprEl) exprEl.textContent = ui.error ? '\u00a0' : state.basic.expressionText || '\u00a0';
+  }
+}
+
+function miniPress(action, value) {
+  if (action === 'close') {
+    closeMini();
+    return;
+  }
+  handleBasic(state.basic, action, value);
+  syncMini();
+}
+
+function attachMini(root) {
+  root.querySelectorAll('[data-mini-action]').forEach((button) => {
+    button.addEventListener('click', () => miniPress(button.dataset.miniAction, button.dataset.miniValue));
+  });
+  root.querySelector('[data-mini-close]')?.addEventListener('click', closeMini);
+  syncMini();
+}
+
+function renderMiniButton() {
+  const button = $('#keep-on-top');
+  if (!button) return;
+  const open = Boolean(pipWindow || miniRoot);
+  button.classList.toggle('is-active', open);
+  button.setAttribute('aria-pressed', String(open));
+  const label = button.querySelector('span');
+  if (label) label.textContent = open ? 'Close mini' : 'Keep on top';
+}
+
+function closeMini() {
+  if (pipWindow) {
+    try {
+      pipWindow.close();
+    } catch {
+      /* the window may already be closed */
+    }
+    pipWindow = null;
+  }
+  if (miniRoot) {
+    miniRoot.remove();
+    miniRoot = null;
+  }
+  renderMiniButton();
+}
+
+async function openMini() {
+  if (pipWindow || miniRoot) return;
+  const pipApi = window.documentPictureInPicture;
+  if (pipApi && typeof pipApi.requestWindow === 'function') {
+    try {
+      const pip = await pipApi.requestWindow({ width: 340, height: 560 });
+      pipWindow = pip;
+      for (const node of document.querySelectorAll('link[rel="stylesheet"], style')) {
+        if (node.tagName === 'LINK') {
+          const link = pip.document.createElement('link');
+          link.rel = 'stylesheet';
+          link.href = new URL(node.getAttribute('href'), document.baseURI).href;
+          pip.document.head.append(link);
+        } else {
+          pip.document.head.append(node.cloneNode(true));
+        }
+      }
+      pip.document.title = 'Calculator — Keep on top';
+      pip.document.body.className = 'mini-body';
+      pip.document.body.innerHTML = miniMarkup();
+      attachMini(pip.document.body);
+      pip.document.addEventListener('keydown', (event) => {
+        const tag = event.target?.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+        if (/^[0-9]$/.test(event.key)) {
+          event.preventDefault();
+          miniPress('digit', event.key);
+        } else if (event.key === '.' || event.key === ',') {
+          event.preventDefault();
+          miniPress('dot');
+        } else if (['+', '-', '*', '/'].includes(event.key)) {
+          event.preventDefault();
+          miniPress('op', event.key);
+        } else if (event.key === 'Enter' || event.key === '=') {
+          event.preventDefault();
+          miniPress('equals');
+        } else if (event.key === 'Backspace') {
+          event.preventDefault();
+          miniPress('backspace');
+        } else if (event.key === 'Escape') {
+          event.preventDefault();
+          miniPress('clear');
+        }
+      });
+      pip.addEventListener('pagehide', () => {
+        pipWindow = null;
+        renderMiniButton();
+      });
+      renderMiniButton();
+      return;
+    } catch {
+      pipWindow = null;
+    }
+  }
+
+  const panel = document.createElement('div');
+  panel.className = 'mini-panel';
+  panel.innerHTML = miniMarkup();
+  document.body.appendChild(panel);
+  miniRoot = panel;
+  attachMini(panel);
+  renderMiniButton();
+}
+
+function toggleMini() {
+  if (pipWindow || miniRoot) closeMini();
+  else openMini();
+}
+
+function initShell() {
+  const toggle = $('#rail-toggle');
+  const collapsed = Boolean(STORE.get('calc.railCollapsed', false));
+  document.body.classList.toggle('rail-collapsed', collapsed);
+  toggle?.setAttribute('aria-expanded', String(!collapsed));
+  toggle?.addEventListener('click', () => {
+    const next = !document.body.classList.contains('rail-collapsed');
+    document.body.classList.toggle('rail-collapsed', next);
+    STORE.set('calc.railCollapsed', next);
+    toggle.setAttribute('aria-expanded', String(!next));
+  });
+  $('#top-new-window')?.addEventListener('click', () => {
+    window.open(location.href, '_blank', 'popup,width=460,height=820,noopener');
+  });
+  $('#keep-on-top')?.addEventListener('click', toggleMini);
+  initTheme();
+}
+
+function applyPastedExpression(source) {
+  const cleaned = String(source)
+    .replace(/[×✕]/g, '*')
+    .replace(/÷/g, '/')
+    .replace(/−/g, '-')
+    .replace(/,/g, ' ')
+    .replace(/\u00a0/g, ' ')
+    .trim();
+  if (!cleaned) return false;
+  if (MODES[state.mode].pane !== 'calc') setMode('standard');
+  const calc = activeBasic();
+  try {
+    const result = evaluateExpression(cleaned, { angle: calc.angle || 'DEG' });
+    calc.clear();
+    calc.setAnswer(result.value);
+    calc.entry = String(result.text).replace(/,/g, '');
+    calc.typing = false;
+    calc.answer = result.value;
+    calc.lastCalculation = { expression: `${cleaned} =`, result: result.text };
+    ui.error = '';
+    recordHistory(calc, result.value);
+    renderAfterAction();
+    syncMini();
+    return true;
+  } catch (error) {
+    if (error instanceof CalcError) {
+      ui.error = error.message;
+      renderAfterAction();
+      syncMini();
+      return false;
+    }
+    throw error;
+  }
+}
+
+function initPaste() {
+  document.addEventListener('paste', (event) => {
+    const target = event.target;
+    const tag = target?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) return;
+    const text = event.clipboardData?.getData('text') || '';
+    if (!text.trim()) return;
+    event.preventDefault();
+    applyPastedExpression(text);
+  });
 }
 
 function initModeNav() {
@@ -1431,6 +1859,12 @@ function initKeyboard() {
     const target = event.target;
     const tag = target && target.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+    if (event.altKey && (event.key === 'ArrowUp' || event.code === 'ArrowUp')) {
+      event.preventDefault();
+      if (state.mode === 'standard') toggleMini();
+      return;
+    }
 
     if (event.altKey && /^[1-6]$/.test(event.key)) {
       event.preventDefault();
@@ -1475,7 +1909,34 @@ function initKeyboard() {
 
     if (state.drawer) return;
     if (MODES[state.mode].pane !== 'calc') return;
-    if ((event.key === 'Enter' || event.key === ' ') && target.closest?.('button')) return;
+    if (event.key === ' ' && target.closest?.('button')) return;
+
+    // Physical numpad keys must work with NumLock on or off.
+    const code = event.code || '';
+    const numpadDigit = /^Numpad([0-9])$/.exec(code);
+    if (numpadDigit) {
+      event.preventDefault();
+      dispatchKey('digit', numpadDigit[1]);
+      return;
+    }
+    const numpadOps = {
+      NumpadAdd: '+',
+      NumpadSubtract: '-',
+      NumpadMultiply: '*',
+      NumpadDivide: '/',
+      NumpadDecimal: '.',
+      NumpadComma: '.',
+    };
+    if (code in numpadOps) {
+      event.preventDefault();
+      dispatchKey(numpadOps[code] === '.' ? 'dot' : 'op', numpadOps[code] === '.' ? undefined : numpadOps[code]);
+      return;
+    }
+    if (code === 'NumpadEnter' || code === 'NumpadEqual') {
+      event.preventDefault();
+      dispatchKey('equals');
+      return;
+    }
 
     const key = event.key;
     const programmer = state.mode === 'programmer';
@@ -1582,10 +2043,13 @@ function init() {
   initDates();
   initGraph();
   initKeyboard();
+  initPaste();
+  initShell();
   renderMemoryBadges();
 
   const savedMode = STORE.get('calc.mode', 'standard');
   setMode(MODES[savedMode] ? savedMode : 'standard');
+  renderMiniButton();
 }
 
 function buildProgrammerChrome() {
@@ -1621,6 +2085,19 @@ function buildProgrammerChrome() {
     state.prog.setWord(Number(wordSelect.value));
     renderProgrammer();
   });
+
+  const extra = $('#prog-extra');
+  if (extra) {
+    for (const [op, label] of [['nand', 'NAND'], ['nor', 'NOR']]) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'prog-op';
+      btn.textContent = label;
+      btn.title = `${label} bitwise operation`;
+      btn.addEventListener('click', () => handleProgrammer('op', op));
+      extra.appendChild(btn);
+    }
+  }
 }
 
 init();

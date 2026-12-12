@@ -472,33 +472,117 @@ export async function fetchCryptoPrices(fetchImpl = fetch) {
   throw new ConvertError(`Could not load crypto prices. ${lastError ? lastError.message : ''}`.trim());
 }
 
-export const STOCK_SOURCE = 'Finnhub';
+export const STOCK_SOURCE = 'Yahoo Finance';
 
-/** Fetch USD prices for the major stocks. Needs a free Finnhub API key. */
-export async function fetchStockPrices(apiKey, fetchImpl = fetch) {
-  if (!apiKey) {
-    return { prices: {}, source: '', error: 'Add a free Finnhub key for stocks.' };
-  }
-  const quotes = await Promise.allSettled(
-    STOCK_LIST.map(async (stock) => {
-      const url = `https://finnhub.io/api/v1/quote?symbol=${encodeURIComponent(stock.id)}&token=${encodeURIComponent(apiKey)}`;
-      const response = await fetchImpl(url, { cache: 'no-store' });
+function stockSymbol(id) {
+  return id === 'BRK.B' ? 'BRK-B' : id;
+}
+
+function stockId(symbol) {
+  return symbol === 'BRK-B' ? 'BRK.B' : symbol;
+}
+
+function stockTarget() {
+  const symbols = STOCK_LIST.map((stock) => stockSymbol(stock.id)).join(',');
+  return `https://query1.finance.yahoo.com/v7/finance/spark?symbols=${encodeURIComponent(symbols)}&range=1d&interval=1d`;
+}
+
+/**
+ * Fetch USD prices for the major stocks without an API key. Yahoo's spark
+ * response is CORS-blocked, so public CORS relays are used. The last saved
+ * prices are the offline fallback in app.js.
+ */
+export async function fetchStockPrices(fetchImpl = fetch) {
+  const target = stockTarget();
+  const sources = [
+    { name: STOCK_SOURCE, url: `https://proxy.cors.dev/${target}` },
+    { name: 'Yahoo Finance backup', url: `https://api.allorigins.win/raw?url=${encodeURIComponent(target)}` },
+  ];
+  let lastError = null;
+
+  for (const source of sources) {
+    try {
+      const response = await fetchImpl(source.url, { cache: 'no-store' });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const data = await response.json();
-      if (data && data.error) throw new Error(data.error);
-      const price = Number(data && data.c);
-      if (!Number.isFinite(price) || price <= 0) throw new Error('No price');
-      return [stock.id, price];
-    }),
-  );
-  const prices = {};
-  for (const quote of quotes) {
-    if (quote.status !== 'fulfilled') continue;
-    const [id, price] = quote.value;
-    prices[id] = price;
+      const results = data && data.spark && Array.isArray(data.spark.result) ? data.spark.result : [];
+      if (!results.length) throw new Error(data?.spark?.error?.description || 'No quotes in response');
+
+      const known = new Set(STOCK_LIST.map((stock) => stock.id));
+      const prices = {};
+      for (const item of results) {
+        const id = stockId(item && item.symbol);
+        if (!known.has(id)) continue;
+        const meta = item && item.response && item.response[0] && item.response[0].meta;
+        const closes = item?.response?.[0]?.indicators?.quote?.[0]?.close;
+        const lastClose = Array.isArray(closes) ? closes[closes.length - 1] : undefined;
+        const price = Number(meta?.regularMarketPrice ?? lastClose);
+        if (Number.isFinite(price) && price > 0) prices[id] = price;
+      }
+      if (!Object.keys(prices).length) throw new Error('No usable prices');
+      return { prices, source: source.name === STOCK_SOURCE ? STOCK_SOURCE : source.name };
+    } catch (error) {
+      lastError = error;
+    }
   }
-  if (!Object.keys(prices).length) throw new ConvertError('Stock prices are unavailable');
-  return { prices, source: STOCK_SOURCE };
+
+  throw new ConvertError(`Could not load stock prices. ${lastError ? lastError.message : ''}`.trim());
+}
+
+const COMPARE_FORMAT = new Intl.NumberFormat('en', { maximumFractionDigits: 2 });
+
+function number(value) {
+  if (!Number.isFinite(value)) return '0';
+  if (Math.abs(value) >= 1000) return COMPARE_FORMAT.format(Math.round(value));
+  return COMPARE_FORMAT.format(value);
+}
+
+function thing(count, singular, plural = `${singular}s`) {
+  const shown = number(count);
+  return `${shown} ${Math.abs(count) === 1 ? singular : plural}`;
+}
+
+/** A short, friendly real-world comparison for a value in the category base unit. */
+export function comparisonText(categoryId, baseValue) {
+  if (!Number.isFinite(baseValue)) return '';
+  const abs = Math.abs(baseValue);
+
+  switch (categoryId) {
+    case 'length':
+      return abs >= 1
+        ? `About ${thing(abs / 70, 'jumbo jet')} long (70 m each).`
+        : `About ${thing(abs * 100, 'centimeter')} long.`;
+    case 'mass': {
+      const kg = abs / 1000;
+      return kg >= 500
+        ? `About ${thing(kg / 5000, 'adult elephant')} (5 t each).`
+        : `About ${thing(kg / 0.1, 'apple')} (100 g each).`;
+    }
+    case 'volume':
+      return `About ${thing(abs / 0.2365882365, 'cup')} of coffee (240 mL each).`;
+    case 'area':
+      return `About ${thing(abs / 7140, 'football pitch', 'football pitches')} (7,140 m² each).`;
+    case 'speed':
+      return `About ${number((abs * 3.6) / 120)}× a cheetah's top speed (120 km/h).`;
+    case 'temperature':
+      return `${number(baseValue)} °C. Water freezes at 0 °C and boils at 100 °C.`;
+    case 'energy':
+      return `About ${thing(abs / 4184, 'food calorie')} (1 kcal each).`;
+    case 'power':
+      return `About ${thing(abs / 745.6998715822702, 'horsepower', 'horsepower')} (745.7 W each).`;
+    case 'time':
+      return `About ${thing(abs, 'heartbeat')} at rest (one per second).`;
+    case 'data':
+      return `About ${thing(abs / 8 / 3e6, 'phone photo')} (3 MB each).`;
+    case 'pressure':
+      return `About ${thing(abs / 101325, 'atmosphere')} (101,325 Pa each).`;
+    case 'angle':
+      return `About ${thing(abs / 360, 'full turn')} (360° each).`;
+    case 'currency':
+      return `About ${thing(abs / 4, 'cup')} of coffee at $4 each.`;
+    default:
+      return '';
+  }
 }
 
 /** Build the money category units from fiat rates, crypto prices and stock prices. */
