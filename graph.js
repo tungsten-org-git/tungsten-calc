@@ -535,6 +535,126 @@ export function findIntersections(functions, xMin, xMax, { samples = 900, max = 
   return found;
 }
 
+/**
+ * Find intersections for any pair of curve kinds. Explicit pairs keep the
+ * root-refined findIntersections path; this handles implicit, parametric and
+ * polar curves by intersecting sampled polylines.
+ */
+export function findCurveIntersections(items, bounds, { samples = 320, max = 80 } = {}) {
+  const { xMin, xMax, yMin, yMax } = bounds;
+  const curves = [];
+  const addLine = (index, item, points) => {
+    if (points.length > 1) curves.push({ index, item, lines: [points] });
+  };
+
+  items.forEach((item, index) => {
+    if (!item || item.visible === false) return;
+    const kind = item.kind || 'explicit';
+    if (kind === 'explicit') {
+      const points = [];
+      for (let i = 0; i <= samples; i += 1) {
+        const x = xMin + ((xMax - xMin) * i) / samples;
+        let y = NaN;
+        try {
+          y = typeof item.evaluate === 'function' ? item.evaluate(x) : NaN;
+        } catch {
+          y = NaN;
+        }
+        if (Number.isFinite(y)) points.push({ x, y });
+      }
+      addLine(index, item, points);
+      return;
+    }
+    if (kind === 'parametric' && item.compiled) {
+      const points = [];
+      const tMin = Number.isFinite(item.tMin) ? item.tMin : 0;
+      const tMax = Number.isFinite(item.tMax) ? item.tMax : Math.PI * 2;
+      for (let i = 0; i <= samples; i += 1) {
+        const t = tMin + ((tMax - tMin) * i) / samples;
+        try {
+          points.push({
+            x: realPart(item.compiled.evaluateX({ t, theta: t })),
+            y: realPart(item.compiled.evaluateY({ t, theta: t })),
+          });
+        } catch {
+          /* skip this sample */
+        }
+      }
+      addLine(index, item, points);
+      return;
+    }
+    if (kind === 'polar' && item.compiled) {
+      const points = [];
+      for (let i = 0; i <= samples; i += 1) {
+        const theta = (Math.PI * 2 * i) / samples;
+        try {
+          const r = realPart(item.compiled.evaluate({ theta, t: theta }));
+          points.push({ x: r * Math.cos(theta), y: r * Math.sin(theta) });
+        } catch {
+          /* skip this sample */
+        }
+      }
+      addLine(index, item, points);
+      return;
+    }
+    if ((kind === 'implicit' || kind === 'inequality') && item.compiled) {
+      const segments = marchingSquares(
+        (x, y) => {
+          try {
+            return realPart(item.compiled.evaluate({ x, y }));
+          } catch {
+            return NaN;
+          }
+        },
+        xMin,
+        xMax,
+        yMin,
+        yMax,
+        90,
+        70,
+      );
+      if (segments.length) curves.push({ index, item, lines: segments.map(([a, b]) => [a, b]) });
+    }
+  });
+
+  const found = [];
+  const tolerance = Math.max(1e-7, (xMax - xMin) * 1e-4);
+  for (let i = 0; i < curves.length; i += 1) {
+    for (let j = i + 1; j < curves.length; j += 1) {
+      const a = curves[i];
+      const b = curves[j];
+      if ((a.item.kind || 'explicit') === 'explicit' && (b.item.kind || 'explicit') === 'explicit') continue;
+      for (const lineA of a.lines) {
+        for (const lineB of b.lines) {
+          for (let p = 0; p + 1 < lineA.length; p += 1) {
+            for (let q = 0; q + 1 < lineB.length; q += 1) {
+              const point = segmentIntersection(lineA[p], lineA[p + 1], lineB[q], lineB[q + 1]);
+              if (!point) continue;
+              if (found.some((other) => Math.hypot(other.x - point.x, other.y - point.y) < tolerance)) continue;
+              found.push({ ...point, indexA: a.index, indexB: b.index });
+              if (found.length >= max) return found;
+            }
+          }
+        }
+      }
+    }
+  }
+  return found;
+}
+
+function segmentIntersection(a, b, c, d) {
+  const rx = b.x - a.x;
+  const ry = b.y - a.y;
+  const sx = d.x - c.x;
+  const sy = d.y - c.y;
+  const denominator = rx * sy - ry * sx;
+  if (Math.abs(denominator) < 1e-12) return null;
+  const t = ((c.x - a.x) * sy - (c.y - a.y) * sx) / denominator;
+  const u = ((c.x - a.x) * ry - (c.y - a.y) * rx) / denominator;
+  if (t < 0 || t > 1 || u < 0 || u > 1) return null;
+  return { x: a.x + t * rx, y: a.y + t * ry };
+}
+
 /* ------------------------------------------------------------------ */
 /* Plot view                                                           */
 /* ------------------------------------------------------------------ */
@@ -564,11 +684,12 @@ function toDash(style) {
 }
 
 export class GraphView {
-  constructor(canvas, { onHover, onPointDrag, onAfterRender } = {}) {
+  constructor(canvas, { onHover, onPointDrag, onPointDragEnd, onAfterRender } = {}) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
     this.onHover = onHover;
     this.onPointDrag = onPointDrag;
+    this.onPointDragEnd = onPointDragEnd;
     this.onAfterRender = onAfterRender;
     this.items = [];
     this.functions = [];
@@ -699,37 +820,93 @@ export class GraphView {
     this.draw();
   }
 
-  /** Fit all visible items into the view. */
+  /** Fit all visible items into the view, including curves that are not y = f(x). */
   zoomFit() {
     const w = this.width || 600;
     const h = this.height || 400;
     const xMin = this.view.cx - w / (2 * this.view.scale);
     const xMax = this.view.cx + w / (2 * this.view.scale);
+    const yMin = this.view.cy - h / (2 * this.view.scale);
+    const yMax = this.view.cy + h / (2 * this.view.scale);
+    const xs = [];
     const ys = [];
+    const add = (x, y) => {
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+      if (Math.abs(x) > 1e7 || Math.abs(y) > 1e7) return;
+      xs.push(x);
+      ys.push(y);
+    };
+
     for (const item of this.items) {
       if (item.visible === false) continue;
       if (item.kind === 'explicit' || !item.kind) {
         for (let i = 0; i <= 240; i += 1) {
           const x = xMin + ((xMax - xMin) * i) / 240;
-          const y = this.evaluateExplicit(item, x);
-          if (Number.isFinite(y)) ys.push(y);
+          add(x, this.evaluateExplicit(item, x));
         }
-      } else if (item.kind === 'point' && Number.isFinite(item.y)) {
-        ys.push(item.y);
+      } else if (item.kind === 'point') {
+        add(item.x, item.y);
+      } else if (item.kind === 'parametric' && item.compiled) {
+        const tMin = Number.isFinite(item.tMin) ? item.tMin : 0;
+        const tMax = Number.isFinite(item.tMax) ? item.tMax : Math.PI * 2;
+        for (let i = 0; i <= 300; i += 1) {
+          const t = tMin + ((tMax - tMin) * i) / 300;
+          try {
+            add(
+              realPart(item.compiled.evaluateX({ ...this.scope, t, theta: t })),
+              realPart(item.compiled.evaluateY({ ...this.scope, t, theta: t })),
+            );
+          } catch {
+            /* skip this sample */
+          }
+        }
+      } else if (item.kind === 'polar' && item.compiled) {
+        for (let i = 0; i <= 300; i += 1) {
+          const theta = (Math.PI * 2 * i) / 300;
+          try {
+            const r = realPart(item.compiled.evaluate({ ...this.scope, theta, t: theta }));
+            add(r * Math.cos(theta), r * Math.sin(theta));
+          } catch {
+            /* skip this sample */
+          }
+        }
+      } else if ((item.kind === 'implicit' || item.kind === 'inequality') && item.compiled) {
+        const segments = marchingSquares(
+          (x, y) => {
+            try {
+              return realPart(item.compiled.evaluate({ ...this.scope, x, y }));
+            } catch {
+              return NaN;
+            }
+          },
+          xMin,
+          xMax,
+          yMin,
+          yMax,
+          80,
+          60,
+        );
+        for (const [a, b] of segments) {
+          add(a.x, a.y);
+          add(b.x, b.y);
+        }
       }
     }
-    if (ys.length < 2) {
+
+    if (xs.length < 2) {
       this.resetView();
       return;
     }
-    const low = quantile(ys, 0.03);
-    const high = quantile(ys, 0.97);
-    const span = Math.max(1e-6, high - low);
-    const mid = (low + high) / 2;
-    const scale = Math.min(w / Math.max(1e-6, xMax - xMin), h / (span * 1.18));
+    const xLow = quantile(xs, 0.02);
+    const xHigh = quantile(xs, 0.98);
+    const yLow = quantile(ys, 0.02);
+    const yHigh = quantile(ys, 0.98);
+    const xSpan = Math.max(1e-6, xHigh - xLow);
+    const ySpan = Math.max(1e-6, yHigh - yLow);
+    const scale = Math.min(w / (xSpan * 1.15), h / (ySpan * 1.15));
     this.view = {
-      cx: (xMin + xMax) / 2,
-      cy: mid,
+      cx: (xLow + xHigh) / 2,
+      cy: (yLow + yHigh) / 2,
       scale: this.clampScale(scale),
     };
     this.draw();
@@ -859,7 +1036,9 @@ export class GraphView {
 
   handleUp(event, allowPin = true) {
     if (this.dragPoint) {
+      const dragged = this.dragPoint;
       this.dragPoint = null;
+      if (this.onPointDragEnd) this.onPointDragEnd(dragged);
       this.canvas.classList.remove('is-dragging');
       if (this.canvas.hasPointerCapture(event.pointerId)) {
         this.canvas.releasePointerCapture(event.pointerId);
@@ -1110,6 +1289,12 @@ export class GraphView {
         xMax,
         { samples: Math.max(400, Math.min(1200, Math.round(w))) },
       );
+      const generic = findCurveIntersections(this.items, { xMin, xMax, yMin, yMax }, { max: 60 });
+      const tolerance = Math.max(1e-7, (xMax - xMin) * 1e-3);
+      for (const point of generic) {
+        if (this.intersections.some((other) => Math.hypot(other.x - point.x, other.y - point.y) < tolerance)) continue;
+        this.intersections.push(point);
+      }
       this.drawIntersections(this.intersections);
     } else {
       this.intersections = [];
@@ -1202,6 +1387,18 @@ export class GraphView {
     }
     ctx.stroke();
     ctx.restore();
+    if (item.label) {
+      const t = tMin <= 0 && tMax >= 0 ? 0 : (tMin + tMax) / 2;
+      try {
+        this.drawLabel(
+          item,
+          realPart(item.compiled.evaluateX({ ...scope, t, theta: t })),
+          realPart(item.compiled.evaluateY({ ...scope, t, theta: t })),
+        );
+      } catch {
+        /* no label point */
+      }
+    }
   }
 
   drawPolar(item) {
@@ -1242,6 +1439,14 @@ export class GraphView {
     }
     ctx.stroke();
     ctx.restore();
+    if (item.label) {
+      try {
+        const r = realPart(item.compiled.evaluate({ ...scope, theta: 0, t: 0 }));
+        this.drawLabel(item, r, 0);
+      } catch {
+        /* no label point */
+      }
+    }
   }
 
   drawImplicit(item) {
@@ -1282,6 +1487,10 @@ export class GraphView {
     }
     ctx.stroke();
     ctx.restore();
+    if (item.label && segments.length) {
+      const [a, b] = segments[Math.floor(segments.length / 2)];
+      this.drawLabel(item, (a.x + b.x) / 2, (a.y + b.y) / 2);
+    }
   }
 
   drawInequality(item, bounds) {
@@ -1350,6 +1559,13 @@ export class GraphView {
       ctx.closePath();
       ctx.fill();
       ctx.restore();
+      if (item.label) {
+        try {
+          this.drawLabel(item, this.view.cx, realPart(yExpr({ ...scope, x: this.view.cx })));
+        } catch {
+          /* no label point */
+        }
+      }
       return;
     }
 
@@ -1367,19 +1583,25 @@ export class GraphView {
       const px = this.screenAt(edge, 0).x;
       ctx.fillRect(leftSide ? 0 : px, 0, leftSide ? px : w - px, h);
       ctx.restore();
+      if (item.label) this.drawLabel(item, edge, this.view.cy);
       return;
     }
 
     /* General implicit inequality: coarse pixel cells. */
     const step = 4;
+    let labelPoint = null;
     for (let px = 0; px < w; px += step) {
       const x = xMin + (px / w) * (xMax - xMin);
       for (let py = 0; py < h; py += step) {
         const y = yMax - (py / h) * (yMax - yMin);
-        if (satisfies(evaluate({ ...scope, x, y }))) ctx.fillRect(px, py, step, step);
+        if (satisfies(evaluate({ ...scope, x, y }))) {
+          ctx.fillRect(px, py, step, step);
+          if (!labelPoint) labelPoint = { x, y };
+        }
       }
     }
     ctx.restore();
+    if (item.label && labelPoint) this.drawLabel(item, labelPoint.x, labelPoint.y);
   }
 
   drawPoint(item) {

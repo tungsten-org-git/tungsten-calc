@@ -904,11 +904,24 @@ function collectVariables(node, output = new Set(), funcs = {}) {
   if (node.type === 'call') {
     if (!nameIsFunction(node.name, funcs) && !SPECIAL_FORMS.has(node.name)) output.add(node.name);
     for (const arg of node.args) collectVariables(arg, output, funcs);
+    /* Definite integrals, sums and products bind their index variable. */
+    if (node.name === 'int' || node.name === 'integral' || node.name === 'sum' || node.name === 'prod') {
+      const inner = new Set();
+      if (node.args[0]) collectVariables(node.args[0], inner, funcs);
+      const explicit = node.args[3] ? firstLetter(node.args[3]) : null;
+      const fallback = inner.has('x') ? 'x' : inner.has('t') ? 't' : inner.has('n') ? 'n' : null;
+      const bound = explicit || fallback;
+      if (bound) output.delete(bound);
+    }
+    if (node.name === 'nthderiv') {
+      const bound = node.args[3] ? firstLetter(node.args[3]) : 'x';
+      if (bound) output.delete(bound);
+    }
     return output;
   }
   if (node.type === 'derivative') {
+    /* d/dx(...) is a function of x, so keep the variable. */
     collectVariables(node.arg, output, funcs);
-    output.delete(node.variable);
     return output;
   }
   if (node.type === 'binary') {

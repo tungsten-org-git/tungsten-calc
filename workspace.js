@@ -257,6 +257,7 @@ export class GraphWorkspace {
     this.model.sliders ||= [];
     this.model.nextId ||= 1;
     this.model.angle ||= 'rad';
+    this.model.complex = Boolean(this.model.complex);
     this.model.panel ||= 'expressions';
     this.model.viewMode ||= '2d';
     this.model.contrast = Boolean(this.model.contrast);
@@ -278,6 +279,7 @@ export class GraphWorkspace {
     this.graphView = new GraphView(this.nodes.canvas, {
       onHover: (info) => this.handleHover(info),
       onPointDrag: (item, x, y) => this.onPointDrag(item, x, y),
+      onPointDragEnd: (item) => this.onPointDragEnd(item),
       onAfterRender: (payload) => this.renderKeyPoints(payload),
     });
     this.graphView.setTheme(themeName());
@@ -374,6 +376,7 @@ export class GraphWorkspace {
           <label class="gw-check"><input type="checkbox" data-gw-intersections ${this.model.showIntersections ? 'checked' : ''} /> Intersections</label>
           <label class="gw-check"><input type="checkbox" data-gw-angle="rad" ${this.model.angle === 'rad' ? 'checked' : ''} /> Radians</label>
           <label class="gw-check"><input type="checkbox" data-gw-angle="deg" ${this.model.angle === 'deg' ? 'checked' : ''} /> Degrees</label>
+          <label class="gw-check"><input type="checkbox" data-gw-complex ${this.model.complex ? 'checked' : ''} /> Complex</label>
         </div>
 
         <div class="gw-sliders" data-gw-sliders></div>
@@ -577,6 +580,10 @@ export class GraphWorkspace {
         this.rebuild();
       });
     });
+    on($('[data-gw-complex]', this.root), 'change', (event) => {
+      this.model.complex = event.target.checked;
+      this.rebuild();
+    });
 
     on(this.nodes.tableX, 'input', () => this.tableChanged());
     on(this.nodes.tableY, 'input', () => this.tableChanged());
@@ -646,7 +653,10 @@ export class GraphWorkspace {
         default:
           used = false;
       }
-      if (used) event.preventDefault();
+      if (used) {
+        event.preventDefault();
+        this.graphView.draw();
+      }
     };
     this.nodes.canvas.addEventListener('keydown', handle);
 
@@ -1053,6 +1063,7 @@ export class GraphWorkspace {
       inequality: 'inequality',
       point: 'point',
       point3d: 'point 3D',
+      curve3d: 'curve 3D',
       vector3d: 'vector 3D',
       surface: 'surface',
       assignment: 'value',
@@ -1208,7 +1219,7 @@ export class GraphWorkspace {
     this.scope = {};
     this.funcs = {};
     const angle = this.model.angle;
-    const options = { angle, funcs: this.funcs };
+    const options = { angle, funcs: this.funcs, complex: this.model.complex };
 
     /* Pass 1: definitions, assignments and actions. */
     for (const item of this.model.items) {
@@ -1308,7 +1319,7 @@ export class GraphWorkspace {
     for (const item of this.model.items) {
       if (!item.input) continue;
       try {
-        const compiled = compileGraphLine(item.input, { angle, funcs: this.funcs });
+        const compiled = compileGraphLine(item.input, { angle, funcs: this.funcs, complex: this.model.complex });
         item.compiled = compiled;
         item.kind = compiled.kind;
         if (compiled.kind === 'assignment') {
@@ -1396,6 +1407,33 @@ export class GraphWorkspace {
     if (this.model.viewMode === '3d') this.sync3D();
   }
 
+  onPointDragEnd(item) {
+    if (item && item.tableIndex !== undefined && item.tableIndex !== null) {
+      this.refitRegressions();
+    }
+  }
+
+  refitRegressions() {
+    const { xs, ys } = this.tableValues();
+    let changed = false;
+    for (const item of this.model.items) {
+      if (item.kind !== 'regression' || !item.compiled) continue;
+      try {
+        item.fit = fitRegression(item.compiled.model, xs, ys);
+        item.error = '';
+        for (const [letter, value] of Object.entries(item.fit.params)) this.scope[letter] = value;
+        changed = true;
+      } catch (error) {
+        item.fit = null;
+        item.error = error.message || 'Not enough data for this fit';
+      }
+    }
+    if (!changed) return;
+    this.drawAll();
+    this.renderFitResult();
+    this.refreshMetas();
+  }
+
   onPointDrag(item, x, y) {
     if (!Number.isFinite(x) || !Number.isFinite(y)) return;
     if (item.tableIndex !== undefined && item.tableIndex !== null) {
@@ -1444,7 +1482,7 @@ export class GraphWorkspace {
     if (this.model.viewMode !== '3d') return;
     this.ensure3D();
     const items = [];
-    const options = { angle: this.model.angle, funcs: this.funcs || {}, mode: '3d' };
+    const options = { angle: this.model.angle, funcs: this.funcs || {}, mode: '3d', complex: this.model.complex };
     for (const item of this.model.items) {
       if (!item.input || item.visible === false) continue;
       try {
@@ -1457,7 +1495,8 @@ export class GraphWorkspace {
           label: item.label,
           visible: true,
         };
-        item.threeKind = compiled.kind;
+        const usesT = compiled.variables && (compiled.variables.has('t') || compiled.variables.has('theta'));
+        item.threeKind = compiled.kind === 'point3d' && usesT ? 'curve3d' : compiled.kind;
         if (compiled.kind === 'surface') {
           items.push({
             ...base,
@@ -1709,6 +1748,15 @@ export class GraphWorkspace {
   fitFromButton() {
     const kind = this.nodes.fitKind.value;
     const source = FIT_SOURCES[kind] || FIT_SOURCES.linear;
+    const existing = this.model.items.find((item) => item.kind === 'regression' && item.input === source);
+    if (existing) {
+      existing.label = REGRESSION_MODELS.find((model) => model.id === kind)?.label || '';
+      this.rebuild();
+      this.renderList();
+      this.setPanel('expressions');
+      this.setStatus('Updated the existing fit.');
+      return;
+    }
     if (this.addItem(source)) {
       const item = this.model.items[this.model.items.length - 1];
       if (item) item.label = REGRESSION_MODELS.find((model) => model.id === kind)?.label || '';
@@ -1984,7 +2032,11 @@ export class GraphWorkspace {
     };
     const color = '#6cb6ff';
     if (this.model.distribution.mode === 'cdf') {
-      const probability = drawCdfChart(canvas, cdf, spec.support, low, high, { theme: themeName(), color });
+      const probability = drawCdfChart(canvas, cdf, spec.support, low, high, {
+        theme: themeName(),
+        color,
+        discrete: Boolean(spec.dist.discrete),
+      });
       this.nodes.distProb.textContent = `P(${formatNumber(low, 5)} ≤ X ≤ ${formatNumber(high, 5)}) = ${formatNumber(probability, 7)}`;
       return;
     }
@@ -2105,7 +2157,7 @@ export class GraphWorkspace {
 /* CDF chart                                                           */
 /* ------------------------------------------------------------------ */
 
-function drawCdfChart(canvas, cdf, support, a, b, { theme, color }) {
+function drawCdfChart(canvas, cdf, support, a, b, { theme, color, discrete = false }) {
   const parent = canvas.parentElement;
   const rect = parent ? parent.getBoundingClientRect() : { width: 640, height: 240 };
   const width = Math.max(240, Math.round(rect.width || 640));
@@ -2208,5 +2260,6 @@ function drawCdfChart(canvas, cdf, support, a, b, { theme, color }) {
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
   ctx.fillText('Cumulative distribution', 12, 8);
-  return cdf(high) - cdf(low);
+  /* A discrete CDF includes the mass at the lower bound. */
+  return discrete ? cdf(high) - cdf(low - 1) : cdf(high) - cdf(low);
 }

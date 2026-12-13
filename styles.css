@@ -3164,15 +3164,15 @@ body.rail-collapsed .rail {
 
 .gw[data-contrast="true"] .gw-side,
 .gw[data-contrast="true"] .gw-stage {
-  border-color: rgba(255, 255, 255, 0.4);
+  border-color: var(--text);
 }
 
 .gw[data-contrast="true"] .gw-expr,
 .gw[data-contrast="true"] .gw-input,
 .gw[data-contrast="true"] .gw-select,
 .gw[data-contrast="true"] .gw-textarea {
-  border-color: rgba(255, 255, 255, 0.28);
-  color: #ffffff;
+  border-color: var(--text);
+  color: var(--text);
 }
 
 :root[data-theme="light"] .gw-side {
