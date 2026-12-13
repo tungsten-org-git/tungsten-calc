@@ -6,7 +6,7 @@ colorTo: indigo
 sdk: static
 app_file: index.html
 pinned: false
-short_description: Tungsten Calculator — six modes and 13 converters
+short_description: Graphing, statistics, 3D and 13 converters
 ---
 
 # Tungsten Calculator
@@ -20,13 +20,20 @@ cached offline prices.
 - 32 significant digits with decimal.js.
 - Dark and light themes, keyboard and numpad support.
 - Compact "Keep on Top" view and new-window support.
-- Graph tracing with intercepts, minima, maxima and inflection points.
+- Desmos-style graphing: implicit, parametric and polar curves, inequalities,
+  restrictions, piecewise functions, key points, intersections, labels, line
+  styles, RGB/HSV colours, Zoom Fit and Zoom Square.
+- Tables, two-way tables, regressions, statistics, histograms, dot plots, box
+  plots and probability distributions.
+- 3D surfaces, curves, points and vectors.
+- Auto sliders, draggable points, `->` actions with a ticker, Web Audio curve
+  sonification, ARIA labels and high contrast.
 - Offline cache with a last-updated note for prices.
 
 This is the optimized multi-file version. The single-file version is
-[Tungsten Calculator Lite](https://huggingface.co/spaces/tungsten-fern/html-browser-calculator).
+[Tungsten Calculator Lite](https://huggingface.co/spaces/tungsten-org/tungsten-calc-lite).
 
-Files: `index.html`, `styles.css`, five app modules and `vendor/decimal.mjs`.
+Files: `index.html`, `styles.css`, nine app modules and `vendor/decimal.mjs`.
 
 Yahoo stock data is unofficial and may be delayed or unavailable.
 

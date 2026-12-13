@@ -1,255 +1,71 @@
-// graph.js — safe expression parser and canvas plotter for the graphing mode.
+// graph.js — 2D plot engine. Expressions come from math.js; this file draws
+// explicit, implicit, parametric, polar, inequality and point items.
+import {
+  MathError,
+  compileLine,
+  compileMath,
+  formatNumber,
+  quantile,
+} from './math.js';
 
 export class GraphError extends Error {}
 
 /* ------------------------------------------------------------------ */
-/* Expression parser                                                   */
+/* Expression compilation                                             */
 /* ------------------------------------------------------------------ */
 
-const FUNCTIONS = {
-  sin: Math.sin,
-  cos: Math.cos,
-  tan: Math.tan,
-  asin: Math.asin,
-  acos: Math.acos,
-  atan: Math.atan,
-  sinh: Math.sinh,
-  cosh: Math.cosh,
-  tanh: Math.tanh,
-  asinh: Math.asinh,
-  acosh: Math.acosh,
-  atanh: Math.atanh,
-  sqrt: (x) => (x < 0 ? NaN : Math.sqrt(x)),
-  cbrt: Math.cbrt,
-  abs: Math.abs,
-  ln: (x) => (x <= 0 ? NaN : Math.log(x)),
-  log: (x) => (x <= 0 ? NaN : Math.log10(x)),
-  lg: (x) => (x <= 0 ? NaN : Math.log10(x)),
-  exp: Math.exp,
-  floor: Math.floor,
-  ceil: Math.ceil,
-  round: Math.round,
-  sign: Math.sign,
-};
-
-const BINARY_FUNCTIONS = {
-  min: Math.min,
-  max: Math.max,
-  pow: Math.pow,
-  mod: (a, b) => (b === 0 ? NaN : a % b),
-};
-
-function tokenize(source) {
-  const tokens = [];
-  let i = 0;
-  while (i < source.length) {
-    const ch = source[i];
-    if (/\s/.test(ch)) {
-      i += 1;
-      continue;
-    }
-    if (/[0-9.]/.test(ch)) {
-      let j = i;
-      while (j < source.length && /[0-9.]/.test(source[j])) j += 1;
-      const text = source.slice(i, j);
-      if ((text.match(/\./g) || []).length > 1) throw new GraphError(`Invalid number "${text}"`);
-      const value = Number(text);
-      if (!Number.isFinite(value)) throw new GraphError(`Invalid number "${text}"`);
-      tokens.push({ type: 'number', value });
-      i = j;
-      continue;
-    }
-    if (/[a-zA-Z]/.test(ch)) {
-      let j = i;
-      while (j < source.length && /[a-zA-Z0-9_]/.test(source[j])) j += 1;
-      tokens.push({ type: 'name', value: source.slice(i, j).toLowerCase() });
-      i = j;
-      continue;
-    }
-    if ('+-*/^(),'.includes(ch)) {
-      tokens.push({ type: 'symbol', value: ch });
-      i += 1;
-      continue;
-    }
-    throw new GraphError(`Unexpected character "${ch}"`);
-  }
-  return tokens;
+function toGraphError(error) {
+  if (error instanceof GraphError) return error;
+  if (error instanceof MathError) return new GraphError(error.message);
+  return new GraphError(error && error.message ? error.message : 'Check the expression');
 }
 
-class Parser {
-  constructor(tokens) {
-    this.tokens = tokens;
-    this.index = 0;
+function realPart(value) {
+  if (typeof value === 'number') return value;
+  if (value && typeof value === 'object' && 're' in value && 'im' in value) {
+    return Math.abs(value.im) < 1e-12 ? value.re : NaN;
   }
-
-  peekSymbol(symbol) {
-    const token = this.tokens[this.index];
-    return token && token.type === 'symbol' && token.value === symbol;
-  }
-
-  takeSymbol(symbol) {
-    if (!this.peekSymbol(symbol)) throw new GraphError(`Expected "${symbol}"`);
-    this.index += 1;
-  }
-
-  startsValue() {
-    const token = this.tokens[this.index];
-    if (!token) return false;
-    if (token.type === 'number' || token.type === 'name') return true;
-    return token.type === 'symbol' && token.value === '(';
-  }
-
-  parseExpression() {
-    let node = this.parseTerm();
-    while (this.peekSymbol('+') || this.peekSymbol('-')) {
-      const op = this.tokens[this.index].value;
-      this.index += 1;
-      node = { type: 'binary', op, left: node, right: this.parseTerm() };
-    }
-    return node;
-  }
-
-  parseTerm() {
-    let node = this.parseUnary();
-    for (;;) {
-      if (this.peekSymbol('*') || this.peekSymbol('/')) {
-        const op = this.tokens[this.index].value;
-        this.index += 1;
-        node = { type: 'binary', op, left: node, right: this.parseUnary() };
-      } else if (this.startsValue()) {
-        // Implicit multiplication: 2x, 3(x + 1), 2sin(x)
-        node = { type: 'binary', op: '*', left: node, right: this.parseUnary() };
-      } else {
-        return node;
-      }
-    }
-  }
-
-  parseUnary() {
-    if (this.peekSymbol('+') || this.peekSymbol('-')) {
-      const op = this.tokens[this.index].value;
-      this.index += 1;
-      return { type: 'unary', op, arg: this.parseUnary() };
-    }
-    return this.parsePower();
-  }
-
-  parsePower() {
-    const base = this.parsePrimary();
-    if (this.peekSymbol('^')) {
-      this.index += 1;
-      return { type: 'binary', op: '^', left: base, right: this.parseUnary() };
-    }
-    return base;
-  }
-
-  parsePrimary() {
-    const token = this.tokens[this.index];
-    if (!token) throw new GraphError('Expression is incomplete');
-
-    if (token.type === 'number') {
-      this.index += 1;
-      return { type: 'number', value: token.value };
-    }
-
-    if (token.type === 'symbol' && token.value === '(') {
-      this.index += 1;
-      const inner = this.parseExpression();
-      this.takeSymbol(')');
-      return inner;
-    }
-
-    if (token.type === 'name') {
-      this.index += 1;
-      const name = token.value;
-      if (name === 'x') return { type: 'variable' };
-      if (name === 'pi') return { type: 'number', value: Math.PI };
-      if (name === 'e') return { type: 'number', value: Math.E };
-
-      if (name in FUNCTIONS) {
-        if (!this.peekSymbol('(')) throw new GraphError(`Use parentheses after ${name}`);
-        this.index += 1;
-        const arg = this.parseExpression();
-        this.takeSymbol(')');
-        return { type: 'call', name, args: [arg] };
-      }
-      if (name in BINARY_FUNCTIONS) {
-        if (!this.peekSymbol('(')) throw new GraphError(`Use parentheses after ${name}`);
-        this.index += 1;
-        const first = this.parseExpression();
-        this.takeSymbol(',');
-        const second = this.parseExpression();
-        this.takeSymbol(')');
-        return { type: 'call', name, args: [first, second] };
-      }
-      throw new GraphError(`Unknown symbol "${name}"`);
-    }
-
-    throw new GraphError(`Unexpected "${token.value}"`);
-  }
-}
-
-function evaluateNode(node, x) {
-  switch (node.type) {
-    case 'number':
-      return node.value;
-    case 'variable':
-      return x;
-    case 'unary':
-      return node.op === '-' ? -evaluateNode(node.arg, x) : evaluateNode(node.arg, x);
-    case 'binary':
-      switch (node.op) {
-        case '+':
-          return evaluateNode(node.left, x) + evaluateNode(node.right, x);
-        case '-':
-          return evaluateNode(node.left, x) - evaluateNode(node.right, x);
-        case '*':
-          return evaluateNode(node.left, x) * evaluateNode(node.right, x);
-        case '/':
-          return evaluateNode(node.left, x) / evaluateNode(node.right, x);
-        case '^':
-          return Math.pow(evaluateNode(node.left, x), evaluateNode(node.right, x));
-        default:
-          return NaN;
-      }
-    case 'call': {
-      const args = node.args.map((arg) => evaluateNode(arg, x));
-      if (node.name in FUNCTIONS) return FUNCTIONS[node.name](args[0]);
-      return BINARY_FUNCTIONS[node.name](args[0], args[1]);
-    }
-    default:
-      return NaN;
-  }
+  return NaN;
 }
 
 /**
- * Compile a function of x. Accepts input with or without a leading "y =".
- * Returns { source, evaluate(x) } and throws GraphError on bad input.
+ * Compile a function of x. Accepts "y = ..." and a bare expression.
+ * Returns { source, evaluate(x), compiled } and throws GraphError.
  */
-export function compileExpression(input) {
+export function compileExpression(input, options = {}) {
   let source = String(input ?? '').trim();
   if (!source) throw new GraphError('Enter a function of x');
   source = source.replace(/^\s*y\s*=/i, '').trim();
-  source = source
-    .replace(/[\u2212\u2013\u2014]/g, '-')
-    .replace(/\u00d7/g, '*')
-    .replace(/\u00f7/g, '/')
-    .replace(/\u03c0/g, 'pi');
   if (!source) throw new GraphError('Enter a function of x');
-
-  const tokens = tokenize(source);
-  const parser = new Parser(tokens);
-  const tree = parser.parseExpression();
-  if (parser.index !== tokens.length) throw new GraphError('Check the expression');
-
-  const evaluate = (x) => {
-    try {
-      return evaluateNode(tree, x);
-    } catch {
-      return NaN;
+  try {
+    const compiled = compileLine(source, { angle: options.angle || 'rad', funcs: options.funcs });
+    if (compiled.kind === 'value' && /^[a-z][a-z0-9_]*$/i.test(source)) {
+      throw new GraphError(`Unknown symbol "${source.toLowerCase()}"`);
     }
-  };
-  return { source, evaluate };
+    const allowed = new Set(['x', ...Object.keys(options.funcs || {})]);
+    for (const name of compiled.variables || []) {
+      if (!allowed.has(name)) throw new GraphError(`Unknown symbol "${name}"`);
+    }
+    const evaluate = (x) => {
+      try {
+        return realPart(compiled.evaluate({ x }));
+      } catch {
+        return NaN;
+      }
+    };
+    return { source: compiled.source, evaluate, compiled };
+  } catch (error) {
+    throw toGraphError(error);
+  }
+}
+
+/** Compile one graph line for the workspace. Keeps the rich description. */
+export function compileGraphLine(input, options = {}) {
+  try {
+    return compileLine(input, options);
+  } catch (error) {
+    throw toGraphError(error);
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -390,7 +206,6 @@ function goldenExtremum(evaluate, a, b, wantMin) {
   const left = safeEval(evaluate, x - h);
   const right = safeEval(evaluate, x + h);
   if (left === null || right === null) return null;
-  /* Strict on a fine scale rejects flat plateaus and step-function edges. */
   if (wantMin ? !(y < left && y < right) : !(y > left && y > right)) return null;
   return { x, y };
 }
@@ -432,7 +247,6 @@ function isSmoothInflection(evaluate, x, span) {
 
 /** Reject features that sit on a vertical asymptote or a jump. */
 function looksContinuous(evaluate, x, span) {
-  /* Use a very small step so a steep but continuous curve passes. */
   const h = Math.max(1e-9, Math.abs(span) * 1e-5);
   const a = safeEval(evaluate, x - h);
   const b = safeEval(evaluate, x);
@@ -508,7 +322,6 @@ function mergeFeatures(features, xTolerance) {
 
 /**
  * Find key features of a function of x in [xMin, xMax].
- * Returns an array of { type, types, x, y, short, label }.
  * This is pure and can be tested without a canvas.
  */
 export function findFeatures(evaluate, xMin, xMax, { samples = 1600 } = {}) {
@@ -540,7 +353,6 @@ export function findFeatures(evaluate, xMin, xMax, { samples = 1600 } = {}) {
     return false;
   };
 
-  /* Isolated sample roots. Flat zero runs are ignored. */
   for (let i = 0; i <= n; i += 1) {
     if (ys[i] !== 0) continue;
     const before = i > 0 ? ys[i - 1] : null;
@@ -550,7 +362,6 @@ export function findFeatures(evaluate, xMin, xMax, { samples = 1600 } = {}) {
     }
   }
 
-  /* Sign-change roots. The final value check rejects asymptotes. */
   for (let i = 0; i < n; i += 1) {
     const fa = ys[i];
     const fb = ys[i + 1];
@@ -563,7 +374,6 @@ export function findFeatures(evaluate, xMin, xMax, { samples = 1600 } = {}) {
   const yAtZero = xMin <= 0 && xMax >= 0 ? safeEval(evaluate, 0) : null;
   if (yAtZero !== null) addFeature(features, 'y-intercept', 0, yAtZero);
 
-  /* Local extrema: find a sampled 3-point valley or peak, then refine it. */
   for (let i = 1; i < n; i += 1) {
     const a = ys[i - 1];
     const b = ys[i];
@@ -584,7 +394,6 @@ export function findFeatures(evaluate, xMin, xMax, { samples = 1600 } = {}) {
     addFeature(features, isMin ? 'minimum' : 'maximum', ext.x, ext.y);
   }
 
-  /* A local extremum that touches the x-axis is also an x-intercept. */
   for (const feature of [...features]) {
     if (feature.type !== 'minimum' && feature.type !== 'maximum') continue;
     if (Math.abs(feature.y) > 1e-7) continue;
@@ -597,10 +406,6 @@ export function findFeatures(evaluate, xMin, xMax, { samples = 1600 } = {}) {
     }
   }
 
-  /*
-   * Inflections: scan the second difference at interval midpoints. A
-   * midpoint grid avoids losing a zero that lands exactly on a sample.
-   */
   const curvatureFloor = (1e-12 * Math.max(1, maxAbsY)) / (step * step);
   const midSecond = new Array(n);
   for (let i = 0; i < n; i += 1) {
@@ -632,28 +437,160 @@ export function findFeatures(evaluate, xMin, xMax, { samples = 1600 } = {}) {
 }
 
 /* ------------------------------------------------------------------ */
+/* Implicit curves, inequalities and intersections                     */
+/* ------------------------------------------------------------------ */
+
+function interpolateZero(a, b) {
+  const total = Math.abs(a) + Math.abs(b);
+  return total === 0 ? 0.5 : Math.abs(a) / total;
+}
+
+/**
+ * Draw an implicit curve with marching squares. `evaluate(x, y)` returns the
+ * signed difference; the curve is where it is zero.
+ */
+export function marchingSquares(evaluate, xMin, xMax, yMin, yMax, cellsX = 160, cellsY = 120) {
+  const segments = [];
+  const nx = Math.max(8, Math.min(400, Math.round(cellsX)));
+  const ny = Math.max(8, Math.min(320, Math.round(cellsY)));
+  const dx = (xMax - xMin) / nx;
+  const dy = (yMax - yMin) / ny;
+  const values = [];
+  for (let i = 0; i <= nx; i += 1) {
+    const row = new Float64Array(ny + 1);
+    const x = xMin + i * dx;
+    for (let j = 0; j <= ny; j += 1) {
+      try {
+        row[j] = evaluate(x, yMin + j * dy);
+      } catch {
+        row[j] = NaN;
+      }
+    }
+    values.push(row);
+  }
+
+  for (let i = 0; i < nx; i += 1) {
+    const x0 = xMin + i * dx;
+    const x1 = x0 + dx;
+    for (let j = 0; j < ny; j += 1) {
+      const y0 = yMin + j * dy;
+      const y1 = y0 + dy;
+      const a = values[i][j]; // bottom-left
+      const b = values[i + 1][j]; // bottom-right
+      const c = values[i + 1][j + 1]; // top-right
+      const d = values[i][j + 1]; // top-left
+      if (![a, b, c, d].every(Number.isFinite)) continue;
+      const inside = [a <= 0, b <= 0, c <= 0, d <= 0];
+      const count = inside.filter(Boolean).length;
+      if (count === 0 || count === 4) continue;
+      const points = [];
+      if (inside[0] !== inside[1]) points.push({ x: x0 + dx * interpolateZero(a, b), y: y0 });
+      if (inside[1] !== inside[2]) points.push({ x: x1, y: y0 + dy * interpolateZero(b, c) });
+      if (inside[2] !== inside[3]) points.push({ x: x1 - dx * interpolateZero(c, d), y: y1 });
+      if (inside[3] !== inside[0]) points.push({ x: x0, y: y1 - dy * interpolateZero(d, a) });
+      for (let k = 0; k + 1 < points.length; k += 2) segments.push([points[k], points[k + 1]]);
+    }
+  }
+  return segments;
+}
+
+/**
+ * Find intersection points of pairs of explicit functions.
+ * Returns [{x,y,indexA,indexB}].
+ */
+export function findIntersections(functions, xMin, xMax, { samples = 900, max = 80 } = {}) {
+  const pairs = [];
+  const usable = functions.filter((fn) => typeof fn.evaluate === 'function');
+  for (let i = 0; i < usable.length; i += 1) {
+    for (let j = i + 1; j < usable.length; j += 1) pairs.push([i, j]);
+  }
+  const found = [];
+  const step = (xMax - xMin) / samples;
+  for (const [i, j] of pairs) {
+    const fa = usable[i].evaluate;
+    const fb = usable[j].evaluate;
+    const diff = (x) => {
+      const a = safeEval(fa, x);
+      const b = safeEval(fb, x);
+      return a === null || b === null ? null : a - b;
+    };
+    let previous = diff(xMin);
+    for (let k = 1; k <= samples; k += 1) {
+      const x = xMin + k * step;
+      const current = diff(x);
+      if (previous !== null && current !== null && previous !== 0 && current !== 0 && Math.sign(previous) !== Math.sign(current)) {
+        const root = rootBetween(diff, x - step, x, previous, current);
+        if (root) {
+          const y = safeEval(fa, root.x);
+          if (y !== null && found.length < max) {
+            const near = found.some((item) => Math.abs(item.x - root.x) < step * 0.6 && Math.abs(item.y - y) < step * 0.6);
+            if (!near) found.push({ x: root.x, y, indexA: i, indexB: j });
+          }
+        }
+      }
+      previous = current;
+      if (found.length >= max) return found;
+    }
+  }
+  return found;
+}
+
+/* ------------------------------------------------------------------ */
 /* Plot view                                                           */
 /* ------------------------------------------------------------------ */
 
 const MARGIN = 10;
 
+function hexToRgb(color) {
+  const match = String(color || '').match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
+  if (!match) return { r: 108, g: 182, b: 255 };
+  const raw = match[1].length === 3 ? match[1].split('').map((ch) => ch + ch).join('') : match[1];
+  return {
+    r: parseInt(raw.slice(0, 2), 16),
+    g: parseInt(raw.slice(2, 4), 16),
+    b: parseInt(raw.slice(4, 6), 16),
+  };
+}
+
+function withAlpha(color, alpha) {
+  const rgb = hexToRgb(color);
+  return `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${alpha})`;
+}
+
+function toDash(style) {
+  if (style === 'dashed') return [7, 5];
+  if (style === 'dotted') return [2, 4];
+  return [];
+}
+
 export class GraphView {
-  constructor(canvas, { onHover } = {}) {
+  constructor(canvas, { onHover, onPointDrag, onAfterRender } = {}) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
     this.onHover = onHover;
+    this.onPointDrag = onPointDrag;
+    this.onAfterRender = onAfterRender;
+    this.items = [];
     this.functions = [];
+    this.scope = {};
     this.features = [];
+    this.intersections = [];
     this.pinned = null;
     this.view = { cx: 0, cy: 0, scale: 40 };
     this.width = 0;
     this.height = 0;
     this.dpr = 1;
     this.dragging = false;
+    this.dragPoint = null;
     this.moved = false;
     this.last = null;
     this.ready = false;
     this.frame = 0;
+    this.theme = 'dark';
+    this.contrast = false;
+    this.hover = null;
+    this.showFeatures = true;
+    this.showIntersections = true;
 
     this.handleDown = this.handleDown.bind(this);
     this.handleMove = this.handleMove.bind(this);
@@ -666,19 +603,58 @@ export class GraphView {
     canvas.addEventListener('pointercancel', (event) => this.handleUp(event, false));
     canvas.addEventListener('wheel', this.handleWheel, { passive: false });
     canvas.addEventListener('pointerleave', () => {
+      this.hover = null;
       if (this.onHover) this.onHover(this.pinned || null);
     });
 
-    this.observer = new ResizeObserver(() => this.resize());
-    this.observer.observe(canvas.parentElement);
+    if (typeof ResizeObserver !== 'undefined' && canvas.parentElement) {
+      this.observer = new ResizeObserver(() => this.resize());
+      this.observer.observe(canvas.parentElement);
+    }
     this.resize();
   }
 
+  setItems(items) {
+    this.items = Array.isArray(items) ? items : [];
+    this.features = [];
+    this.intersections = [];
+    this.pinned = null;
+    if (this.onHover) this.onHover(null);
+    this.draw();
+  }
+
+  /* Old API kept for the tests and simple hosts. */
   setFunctions(functions) {
     this.functions = functions;
+    this.items = (functions || []).map((fn, index) => ({
+      id: fn.id ?? index,
+      kind: 'explicit',
+      source: fn.source || 'f(x)',
+      evaluate: fn.evaluate,
+      visible: fn.visible !== false,
+      color: fn.color || '#6cb6ff',
+      width: 2.1,
+      opacity: 1,
+      dash: 'solid',
+    }));
     this.features = [];
     this.pinned = null;
     if (this.onHover) this.onHover(null);
+    this.draw();
+  }
+
+  setScope(scope) {
+    this.scope = scope || {};
+    this.draw();
+  }
+
+  setTheme(theme) {
+    this.theme = theme === 'light' ? 'light' : 'dark';
+    this.draw();
+  }
+
+  setContrast(enabled) {
+    this.contrast = Boolean(enabled);
     this.draw();
   }
 
@@ -723,6 +699,50 @@ export class GraphView {
     this.draw();
   }
 
+  /** Fit all visible items into the view. */
+  zoomFit() {
+    const w = this.width || 600;
+    const h = this.height || 400;
+    const xMin = this.view.cx - w / (2 * this.view.scale);
+    const xMax = this.view.cx + w / (2 * this.view.scale);
+    const ys = [];
+    for (const item of this.items) {
+      if (item.visible === false) continue;
+      if (item.kind === 'explicit' || !item.kind) {
+        for (let i = 0; i <= 240; i += 1) {
+          const x = xMin + ((xMax - xMin) * i) / 240;
+          const y = this.evaluateExplicit(item, x);
+          if (Number.isFinite(y)) ys.push(y);
+        }
+      } else if (item.kind === 'point' && Number.isFinite(item.y)) {
+        ys.push(item.y);
+      }
+    }
+    if (ys.length < 2) {
+      this.resetView();
+      return;
+    }
+    const low = quantile(ys, 0.03);
+    const high = quantile(ys, 0.97);
+    const span = Math.max(1e-6, high - low);
+    const mid = (low + high) / 2;
+    const scale = Math.min(w / Math.max(1e-6, xMax - xMin), h / (span * 1.18));
+    this.view = {
+      cx: (xMin + xMax) / 2,
+      cy: mid,
+      scale: this.clampScale(scale),
+    };
+    this.draw();
+  }
+
+  /** Equal-axis view with 20 units across the smaller side. */
+  zoomSquare() {
+    const w = this.width || 600;
+    const h = this.height || 400;
+    this.view.scale = this.clampScale(Math.min(w, h) / 20);
+    this.draw();
+  }
+
   clampScale(scale) {
     const min = 1e-6;
     const max = 1e6;
@@ -745,11 +765,71 @@ export class GraphView {
     };
   }
 
+  evaluateExplicit(item, x) {
+    if (typeof item.evaluate === 'function') {
+      try {
+        const value = item.evaluate(x);
+        return typeof value === 'number' ? value : NaN;
+      } catch {
+        return NaN;
+      }
+    }
+    if (item.compiled) {
+      try {
+        const value = item.compiled.evaluate({ ...this.scope, x });
+        return typeof value === 'number' ? value : realPart(value);
+      } catch {
+        return NaN;
+      }
+    }
+    return NaN;
+  }
+
+  screenPointFor(item) {
+    if (item.kind === 'point') {
+      let x = item.x;
+      let y = item.y;
+      if (!Number.isFinite(x) && item.compiled && typeof item.compiled.evaluateX === 'function') {
+        x = realPart(item.compiled.evaluateX({ ...this.scope }));
+      }
+      if (!Number.isFinite(y) && item.compiled && typeof item.compiled.evaluateY === 'function') {
+        y = realPart(item.compiled.evaluateY({ ...this.scope }));
+      }
+      return { x, y };
+    }
+    return null;
+  }
+
   handleDown(event) {
     if (event.button !== undefined && event.button !== 0) return;
+    const px = event.offsetX;
+    const py = event.offsetY;
+    let best = null;
+    let bestDistance = 14 * 14;
+    for (const item of this.items) {
+      if (item.visible === false || item.kind !== 'point' || item.draggable === false) continue;
+      const world = this.screenPointFor(item);
+      if (!world || !Number.isFinite(world.x) || !Number.isFinite(world.y)) continue;
+      const screen = this.screenAt(world.x, world.y);
+      const dx = screen.x - px;
+      const dy = screen.y - py;
+      const distance = dx * dx + dy * dy;
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        best = item;
+      }
+    }
+    if (best) {
+      this.dragPoint = best;
+      this.dragging = false;
+      this.moved = false;
+      this.canvas.setPointerCapture(event.pointerId);
+      this.canvas.classList.add('is-dragging');
+      return;
+    }
     this.dragging = true;
     this.moved = false;
-    this.last = { x: event.offsetX, y: event.offsetY };
+    this.last = { x: px, y: py };
     this.canvas.setPointerCapture(event.pointerId);
     this.canvas.classList.add('is-dragging');
   }
@@ -757,6 +837,12 @@ export class GraphView {
   handleMove(event) {
     const px = event.offsetX;
     const py = event.offsetY;
+    if (this.dragPoint) {
+      const point = this.worldAt(px, py);
+      if (this.onPointDrag) this.onPointDrag(this.dragPoint, point.x, point.y);
+      this.draw();
+      return;
+    }
     if (this.dragging && this.last) {
       const dx = px - this.last.x;
       const dy = py - this.last.y;
@@ -767,10 +853,19 @@ export class GraphView {
       this.draw();
       return;
     }
+    this.hover = { x: px, y: py };
     if (this.onHover) this.onHover(this.infoAt(px, py));
   }
 
   handleUp(event, allowPin = true) {
+    if (this.dragPoint) {
+      this.dragPoint = null;
+      this.canvas.classList.remove('is-dragging');
+      if (this.canvas.hasPointerCapture(event.pointerId)) {
+        this.canvas.releasePointerCapture(event.pointerId);
+      }
+      return;
+    }
     const wasClick = allowPin && !this.moved;
     const px = event.offsetX;
     const py = event.offsetY;
@@ -784,17 +879,17 @@ export class GraphView {
   }
 
   valuesAt(x) {
-    return this.functions
-      .filter((fn) => fn.visible && typeof fn.evaluate === 'function')
-      .map((fn) => ({ color: fn.color, source: fn.source, y: fn.evaluate(x) }))
+    const items = this.items.length
+      ? this.items.filter((item) => item.visible !== false && (item.kind === 'explicit' || !item.kind))
+      : this.functions.filter((fn) => fn.visible).map((fn) => ({ ...fn, kind: 'explicit' }));
+    return items
+      .map((item) => ({ color: item.color, source: item.source, y: this.evaluateExplicit(item, x) }))
       .filter((item) => Number.isFinite(item.y));
   }
 
-  /** Return the world point, function values and nearest feature at a screen point. */
   infoAt(px, py) {
     const point = this.worldAt(px, py);
     const values = this.valuesAt(point.x);
-
     let feature = null;
     let best = 18 * 18;
     for (const item of this.features) {
@@ -810,7 +905,6 @@ export class GraphView {
     return { x: point.x, values, feature };
   }
 
-  /** Pin a point or the nearest feature so the trace stays visible. */
   pinAt(px, py) {
     const info = this.infoAt(px, py);
     if (!info) return;
@@ -833,19 +927,49 @@ export class GraphView {
 
   draw() {
     if (this.frame) return;
+    if (typeof requestAnimationFrame !== 'function') {
+      this.render();
+      return;
+    }
     this.frame = requestAnimationFrame(() => {
       this.frame = 0;
       this.render();
     });
   }
 
+  palette() {
+    if (this.theme === 'light') {
+      return {
+        grid: this.contrast ? 'rgba(10, 25, 45, 0.28)' : 'rgba(20, 40, 65, 0.08)',
+        gridMinor: this.contrast ? 'rgba(10, 25, 45, 0.14)' : 'rgba(20, 40, 65, 0.035)',
+        axis: this.contrast ? 'rgba(10, 25, 45, 0.95)' : 'rgba(20, 40, 65, 0.42)',
+        label: this.contrast ? '#07121f' : 'rgba(30, 45, 65, 0.72)',
+        bg: 'rgba(255, 255, 255, 0.2)',
+        markerStroke: 'rgba(255, 255, 255, 0.9)',
+        box: 'rgba(255, 255, 255, 0.92)',
+        boxText: '#07121f',
+      };
+    }
+    return {
+      grid: this.contrast ? 'rgba(235, 245, 255, 0.24)' : 'rgba(255, 255, 255, 0.085)',
+      gridMinor: this.contrast ? 'rgba(235, 245, 255, 0.12)' : 'rgba(255, 255, 255, 0.04)',
+      axis: this.contrast ? 'rgba(244, 249, 255, 0.95)' : 'rgba(255, 255, 255, 0.34)',
+      label: this.contrast ? '#ffffff' : 'rgba(210, 220, 235, 0.62)',
+      bg: 'rgba(255, 255, 255, 0.018)',
+      markerStroke: 'rgba(7, 12, 20, 0.9)',
+      box: 'rgba(8, 12, 20, 0.88)',
+      boxText: 'rgba(240, 247, 255, 0.96)',
+    };
+  }
+
   render() {
     const { ctx, width: w, height: h } = this;
     if (!w || !h || w < 2 || h < 2) return;
+    const palette = this.palette();
 
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.018)';
+    ctx.fillStyle = palette.bg;
     ctx.fillRect(0, 0, w, h);
 
     const { cx, cy, scale } = this.view;
@@ -857,11 +981,10 @@ export class GraphView {
     const major = niceStep(xMax - xMin, Math.max(4, Math.floor(w / 110)));
     const minor = major / 5;
 
-    /* minor grid */
     const minorCount = (xMax - xMin) / minor + (yMax - yMin) / minor;
     if (minorCount < 500) {
       ctx.beginPath();
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.045)';
+      ctx.strokeStyle = palette.gridMinor;
       ctx.lineWidth = 1;
       for (let value = Math.ceil(xMin / minor) * minor; value <= xMax; value += minor) {
         const x = Math.round(w / 2 + (value - cx) * scale) + 0.5;
@@ -876,9 +999,8 @@ export class GraphView {
       ctx.stroke();
     }
 
-    /* major grid */
     ctx.beginPath();
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.085)';
+    ctx.strokeStyle = palette.grid;
     ctx.lineWidth = 1;
     for (let value = Math.ceil(xMin / major) * major; value <= xMax; value += major) {
       const x = Math.round(w / 2 + (value - cx) * scale) + 0.5;
@@ -892,14 +1014,13 @@ export class GraphView {
     }
     ctx.stroke();
 
-    /* axes */
     const axisY = h / 2 + cy * scale;
     const axisX = w / 2 - cx * scale;
     const showAxisX = axisY >= MARGIN && axisY <= h - MARGIN;
     const showAxisY = axisX >= MARGIN && axisX <= w - MARGIN;
 
     ctx.beginPath();
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.34)';
+    ctx.strokeStyle = palette.axis;
     ctx.lineWidth = 1.2;
     if (showAxisX) {
       const y = Math.round(axisY) + 0.5;
@@ -913,9 +1034,8 @@ export class GraphView {
     }
     ctx.stroke();
 
-    /* labels */
     ctx.font = '11px "Segoe UI", system-ui, sans-serif';
-    ctx.fillStyle = 'rgba(210, 220, 235, 0.62)';
+    ctx.fillStyle = palette.label;
     const labelY = Math.min(h - 6, Math.max(14, axisY + 15));
     const labelX = Math.min(w - 6, Math.max(18, axisX - 7));
 
@@ -940,59 +1060,411 @@ export class GraphView {
       }
     }
 
-    /* curves */
     ctx.save();
     ctx.beginPath();
     ctx.rect(0, 0, w, h);
     ctx.clip();
-    for (const fn of this.functions) {
-      if (!fn.visible) continue;
-      ctx.beginPath();
-      ctx.strokeStyle = fn.color;
-      ctx.lineWidth = 2.1;
-      ctx.lineJoin = 'round';
-      ctx.lineCap = 'round';
-      let drawing = false;
-      let lastScreenY = null;
-      const stepPx = 0.5;
-      for (let px = 0; px <= w + stepPx; px += stepPx) {
-        const x = cx + (px - w / 2) / scale;
-        const y = fn.evaluate(x);
-        const py = h / 2 - (y - cy) * scale;
-        const visible = Number.isFinite(py) && py > -h && py < 2 * h;
-        if (!visible) {
-          drawing = false;
-          lastScreenY = null;
-          continue;
-        }
-        if (drawing && lastScreenY !== null && Math.abs(py - lastScreenY) > h * 0.9) {
-          drawing = false;
-        }
-        if (!drawing) {
-          ctx.moveTo(px, py);
-          drawing = true;
-        } else {
-          ctx.lineTo(px, py);
-        }
-        lastScreenY = py;
-      }
-      ctx.stroke();
+
+    /* Shading first, then curves, then markers. */
+    for (const item of this.items) {
+      if (item.visible === false) continue;
+      if (item.kind === 'inequality') this.drawInequality(item, { xMin, xMax, yMin, yMax, w, h });
+    }
+    for (const item of this.items) {
+      if (item.visible === false) continue;
+      if (item.kind === 'implicit') this.drawImplicit(item);
+      else if (item.kind === 'parametric') this.drawParametric(item);
+      else if (item.kind === 'polar') this.drawPolar(item);
+      else if (item.kind === 'explicit' || !item.kind) this.drawExplicit(item);
+    }
+    for (const item of this.items) {
+      if (item.visible === false) continue;
+      if (item.kind === 'point') this.drawPoint(item);
     }
     ctx.restore();
 
-    /* Feature markers are computed for the current view. */
+    /* Features and intersections are computed for the current view. */
     const features = [];
     const sampleCount = Math.max(500, Math.min(2200, Math.round(w * 1.5)));
-    for (const fn of this.functions) {
-      if (!fn.visible || typeof fn.evaluate !== 'function') continue;
-      for (const feature of findFeatures(fn.evaluate, xMin, xMax, { samples: sampleCount })) {
-        if (feature.y < yMin || feature.y > yMax) continue;
-        features.push({ ...feature, color: fn.color, source: fn.source });
+    if (this.showFeatures) {
+      for (const item of this.items) {
+        if (item.visible === false) continue;
+        if (item.kind !== 'explicit' && item.kind) continue;
+        const evaluate = (x) => this.evaluateExplicit(item, x);
+        for (const feature of findFeatures(evaluate, xMin, xMax, { samples: sampleCount })) {
+          if (feature.y < yMin || feature.y > yMax) continue;
+          features.push({ ...feature, color: item.color, source: item.source });
+        }
       }
     }
     this.features = features;
-    this.drawFeatureMarkers(features);
+    if (this.showFeatures) this.drawFeatureMarkers(features);
+
+    if (this.showIntersections) {
+      const explicit = this.items.filter(
+        (item) => item.visible !== false && (item.kind === 'explicit' || !item.kind),
+      );
+      this.intersections = findIntersections(
+        explicit.map((item) => ({ evaluate: (x) => this.evaluateExplicit(item, x) })),
+        xMin,
+        xMax,
+        { samples: Math.max(400, Math.min(1200, Math.round(w))) },
+      );
+      this.drawIntersections(this.intersections);
+    } else {
+      this.intersections = [];
+    }
     this.drawPinned();
+    if (this.onAfterRender) {
+      this.onAfterRender({ features: this.features, intersections: this.intersections });
+    }
+  }
+
+  itemStyle(item) {
+    const ctx = this.ctx;
+    ctx.strokeStyle = withAlpha(item.color || '#6cb6ff', Number.isFinite(item.opacity) ? item.opacity : 1);
+    ctx.lineWidth = Number.isFinite(item.width) ? item.width : 2.1;
+    ctx.setLineDash(toDash(item.dash));
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+  }
+
+  drawExplicit(item) {
+    const { ctx, width: w, height: h } = this;
+    const { cx, cy, scale } = this.view;
+    ctx.save();
+    this.itemStyle(item);
+    ctx.beginPath();
+    let drawing = false;
+    let lastScreenY = null;
+    const stepPx = 0.5;
+    for (let px = 0; px <= w + stepPx; px += stepPx) {
+      const x = cx + (px - w / 2) / scale;
+      const y = this.evaluateExplicit(item, x);
+      const py = h / 2 - (y - cy) * scale;
+      const visible = Number.isFinite(py) && py > -h && py < 2 * h;
+      if (!visible) {
+        drawing = false;
+        lastScreenY = null;
+        continue;
+      }
+      if (drawing && lastScreenY !== null && Math.abs(py - lastScreenY) > h * 0.9) {
+        drawing = false;
+      }
+      if (!drawing) {
+        ctx.moveTo(px, py);
+        drawing = true;
+      } else {
+        ctx.lineTo(px, py);
+      }
+      lastScreenY = py;
+    }
+    ctx.stroke();
+    ctx.restore();
+    this.drawLabel(item, item.labelX ?? null, item.labelY ?? null);
+  }
+
+  drawParametric(item) {
+    const { ctx } = this;
+    const scope = this.scope;
+    const tMin = Number.isFinite(item.tMin) ? item.tMin : 0;
+    const tMax = Number.isFinite(item.tMax) ? item.tMax : Math.PI * 2;
+    const samples = 700;
+    ctx.save();
+    this.itemStyle(item);
+    ctx.beginPath();
+    let drawing = false;
+    for (let i = 0; i <= samples; i += 1) {
+      const t = tMin + ((tMax - tMin) * i) / samples;
+      let x = NaN;
+      let y = NaN;
+      try {
+        x = realPart(item.compiled.evaluateX({ ...scope, t, theta: t }));
+        y = realPart(item.compiled.evaluateY({ ...scope, t, theta: t }));
+      } catch {
+        x = NaN;
+      }
+      if (!Number.isFinite(x) || !Number.isFinite(y)) {
+        drawing = false;
+        continue;
+      }
+      const screen = this.screenAt(x, y);
+      if (!Number.isFinite(screen.x) || !Number.isFinite(screen.y)) {
+        drawing = false;
+        continue;
+      }
+      if (!drawing) {
+        ctx.moveTo(screen.x, screen.y);
+        drawing = true;
+      } else {
+        ctx.lineTo(screen.x, screen.y);
+      }
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  drawPolar(item) {
+    const { ctx } = this;
+    const scope = this.scope;
+    const tMin = Number.isFinite(item.tMin) ? item.tMin : 0;
+    const tMax = Number.isFinite(item.tMax) ? item.tMax : Math.PI * 2;
+    const samples = 900;
+    ctx.save();
+    this.itemStyle(item);
+    ctx.beginPath();
+    let drawing = false;
+    for (let i = 0; i <= samples; i += 1) {
+      const theta = tMin + ((tMax - tMin) * i) / samples;
+      let r = NaN;
+      try {
+        r = realPart(item.compiled.evaluate({ ...scope, theta, t: theta }));
+      } catch {
+        r = NaN;
+      }
+      const x = r * Math.cos(theta);
+      const y = r * Math.sin(theta);
+      if (!Number.isFinite(x) || !Number.isFinite(y)) {
+        drawing = false;
+        continue;
+      }
+      const screen = this.screenAt(x, y);
+      if (!Number.isFinite(screen.x) || !Number.isFinite(screen.y)) {
+        drawing = false;
+        continue;
+      }
+      if (!drawing) {
+        ctx.moveTo(screen.x, screen.y);
+        drawing = true;
+      } else {
+        ctx.lineTo(screen.x, screen.y);
+      }
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  drawImplicit(item) {
+    const { ctx } = this;
+    const { cx, cy, scale } = this.view;
+    const w = this.width;
+    const h = this.height;
+    const xMin = cx - w / (2 * scale);
+    const xMax = cx + w / (2 * scale);
+    const yMin = cy - h / (2 * scale);
+    const yMax = cy + h / (2 * scale);
+    const cellsX = Math.max(40, Math.min(260, Math.round(w / 3)));
+    const cellsY = Math.max(40, Math.min(200, Math.round(h / 3)));
+    const segments = marchingSquares(
+      (x, y) => {
+        try {
+          return realPart(item.compiled.evaluate({ ...this.scope, x, y }));
+        } catch {
+          return NaN;
+        }
+      },
+      xMin,
+      xMax,
+      yMin,
+      yMax,
+      cellsX,
+      cellsY,
+    );
+    ctx.save();
+    this.itemStyle(item);
+    ctx.beginPath();
+    for (const [a, b] of segments) {
+      const p = this.screenAt(a.x, a.y);
+      const q = this.screenAt(b.x, b.y);
+      if (![p.x, p.y, q.x, q.y].every(Number.isFinite)) continue;
+      ctx.moveTo(p.x, p.y);
+      ctx.lineTo(q.x, q.y);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  drawInequality(item, bounds) {
+    const { ctx } = this;
+    const { xMin, xMax, yMin, yMax, w, h } = bounds;
+    const color = item.color || '#6cb6ff';
+    const alpha = Math.min(0.45, Math.max(0.08, (Number.isFinite(item.fillOpacity) ? item.fillOpacity : 0.24) * (Number.isFinite(item.opacity) ? item.opacity : 1)));
+    const scope = this.scope;
+    const evaluate = (scopeValues) => {
+      try {
+        return realPart(item.compiled.evaluate(scopeValues));
+      } catch {
+        return NaN;
+      }
+    };
+    const satisfies = (value) => {
+      if (!Number.isFinite(value)) return false;
+      switch (item.compiled.op) {
+        case '<':
+          return value < 0;
+        case '<=':
+          return value <= 0;
+        case '>':
+          return value > 0;
+        case '>=':
+          return value >= 0;
+        default:
+          return false;
+      }
+    };
+
+    ctx.save();
+    ctx.fillStyle = withAlpha(color, alpha);
+    const left = item.compiled.left.replace(/\s+/g, '');
+    const right = item.compiled.right.replace(/\s+/g, '');
+    const rightHasY = /(^|[^a-z])y([^a-z]|$)/i.test(right);
+    const leftHasY = /(^|[^a-z])y([^a-z]|$)/i.test(left);
+
+    /* y < f(x) and y > f(x): shade the whole half-plane with a clean edge. */
+    if ((left === 'y' && !rightHasY) || (right === 'y' && !leftHasY)) {
+      const yExpr = left === 'y' ? item.compiled.evaluateRight : item.compiled.evaluateLeft;
+      const yOnLeft = left === 'y';
+      const op = item.compiled.op;
+      const below = (yOnLeft && (op === '<' || op === '<=')) || (!yOnLeft && (op === '>' || op === '>='));
+      ctx.beginPath();
+      const step = 2;
+      let started = false;
+      for (let px = 0; px <= w + step; px += step) {
+        const x = xMin + (px / w) * (xMax - xMin);
+        let y = NaN;
+        try {
+          y = realPart(yExpr({ ...scope, x }));
+        } catch {
+          y = NaN;
+        }
+        const py = Number.isFinite(y) ? this.screenAt(x, y).y : below ? 0 : h;
+        if (!started) {
+          ctx.moveTo(px, py);
+          started = true;
+        } else {
+          ctx.lineTo(px, py);
+        }
+      }
+      ctx.lineTo(w, below ? h : 0);
+      ctx.lineTo(0, below ? h : 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+      return;
+    }
+
+    /* Vertical half-planes such as x > 0. */
+    if ((left === 'x' && !rightHasY) || (right === 'x' && !leftHasY)) {
+      const xExpr = left === 'x' ? item.compiled.evaluateRight : item.compiled.evaluateLeft;
+      let edge = 0;
+      try {
+        edge = realPart(xExpr({ ...scope }));
+      } catch {
+        edge = 0;
+      }
+      const op = item.compiled.op;
+      const leftSide = (left === 'x' && (op === '>' || op === '>=')) || (right === 'x' && (op === '<' || op === '<='));
+      const px = this.screenAt(edge, 0).x;
+      ctx.fillRect(leftSide ? 0 : px, 0, leftSide ? px : w - px, h);
+      ctx.restore();
+      return;
+    }
+
+    /* General implicit inequality: coarse pixel cells. */
+    const step = 4;
+    for (let px = 0; px < w; px += step) {
+      const x = xMin + (px / w) * (xMax - xMin);
+      for (let py = 0; py < h; py += step) {
+        const y = yMax - (py / h) * (yMax - yMin);
+        if (satisfies(evaluate({ ...scope, x, y }))) ctx.fillRect(px, py, step, step);
+      }
+    }
+    ctx.restore();
+  }
+
+  drawPoint(item) {
+    const world = this.screenPointFor(item);
+    if (!world || !Number.isFinite(world.x) || !Number.isFinite(world.y)) return;
+    const screen = this.screenAt(world.x, world.y);
+    if (!Number.isFinite(screen.x) || !Number.isFinite(screen.y)) return;
+    const { ctx } = this;
+    const palette = this.palette();
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(screen.x, screen.y, 5, 0, Math.PI * 2);
+    ctx.fillStyle = item.color || '#ffb86b';
+    ctx.fill();
+    ctx.strokeStyle = palette.markerStroke;
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+    if (item.label) {
+      ctx.font = '11px "Segoe UI", system-ui, sans-serif';
+      const text = item.label;
+      const width = ctx.measureText(text).width;
+      const boxX = screen.x + 9;
+      const boxY = screen.y - 9;
+      ctx.fillStyle = palette.box;
+      ctx.fillRect(boxX - 3, boxY - 8, width + 6, 16);
+      ctx.fillStyle = palette.boxText;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, boxX, boxY);
+    }
+    ctx.restore();
+  }
+
+  drawLabel(item, x, y) {
+    if (!item.label) return;
+    let worldX = x;
+    let worldY = y;
+    if (!Number.isFinite(worldX)) {
+      const mid = this.view.cx;
+      worldX = mid;
+      worldY = this.evaluateExplicit(item, mid);
+    }
+    if (!Number.isFinite(worldY)) return;
+    const screen = this.screenAt(worldX, worldY);
+    if (!Number.isFinite(screen.x) || !Number.isFinite(screen.y)) return;
+    const { ctx } = this;
+    const palette = this.palette();
+    ctx.save();
+    ctx.font = '11px "Segoe UI", system-ui, sans-serif';
+    const width = ctx.measureText(item.label).width;
+    const boxX = screen.x + 7;
+    const boxY = screen.y - 18;
+    ctx.fillStyle = palette.box;
+    ctx.fillRect(boxX - 3, boxY - 8, width + 6, 16);
+    ctx.fillStyle = palette.boxText;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(item.label, boxX, boxY);
+    ctx.restore();
+  }
+
+  drawIntersections(intersections) {
+    if (!intersections.length) return;
+    const { ctx } = this;
+    const palette = this.palette();
+    const drawn = [];
+    ctx.save();
+    for (const point of intersections) {
+      const screen = this.screenAt(point.x, point.y);
+      if (!Number.isFinite(screen.x) || !Number.isFinite(screen.y)) continue;
+      if (screen.x < 0 || screen.x > this.width || screen.y < 0 || screen.y > this.height) continue;
+      if (drawn.some((spot) => Math.hypot(spot.x - screen.x, spot.y - screen.y) < 7)) continue;
+      drawn.push(screen);
+      if (drawn.length > 24) break;
+      ctx.beginPath();
+      ctx.arc(screen.x, screen.y, 4.2, 0, Math.PI * 2);
+      ctx.strokeStyle = palette.boxText;
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(screen.x, screen.y, 2, 0, Math.PI * 2);
+      ctx.fillStyle = palette.boxText;
+      ctx.fill();
+    }
+    ctx.restore();
   }
 
   roundedRect(x, y, w, h, radius) {
@@ -1013,11 +1485,12 @@ export class GraphView {
 
   drawFeatureMarker(feature, sx, sy) {
     const ctx = this.ctx;
+    const palette = this.palette();
     const color = feature.color || '#e8f0fc';
     ctx.save();
     ctx.translate(sx, sy);
     ctx.lineWidth = 1.4;
-    ctx.strokeStyle = 'rgba(7, 12, 20, 0.9)';
+    ctx.strokeStyle = palette.markerStroke;
     ctx.fillStyle = color;
     ctx.beginPath();
     switch (feature.type) {
@@ -1061,6 +1534,7 @@ export class GraphView {
   drawFeatureMarkers(features) {
     if (!features.length) return;
     const { ctx, width: w, height: h } = this;
+    const palette = this.palette();
     ctx.save();
     ctx.beginPath();
     ctx.rect(0, 0, w, h);
@@ -1075,7 +1549,11 @@ export class GraphView {
       const point = this.screenAt(feature.x, feature.y);
       if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) continue;
       this.drawFeatureMarker(feature, point.x, point.y);
-      if (labels >= 90) continue;
+      const pinnedFeature = this.pinned && this.pinned.feature;
+      const focused =
+        (pinnedFeature && Math.abs(pinnedFeature.x - feature.x) < 1e-9 && Math.abs(pinnedFeature.y - feature.y) < 1e-9) ||
+        (this.hover && Math.hypot(point.x - this.hover.x, point.y - this.hover.y) < 48);
+      if (!focused || labels >= 90) continue;
 
       const text = feature.short || feature.type;
       const textWidth = ctx.measureText(text).width;
@@ -1101,12 +1579,12 @@ export class GraphView {
       labels += 1;
 
       this.roundedRect(box.x, box.y, box.w, box.h, 4);
-      ctx.fillStyle = 'rgba(8, 12, 20, 0.84)';
+      ctx.fillStyle = palette.box;
       ctx.fill();
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+      ctx.strokeStyle = 'rgba(127, 150, 180, 0.25)';
       ctx.lineWidth = 1;
       ctx.stroke();
-      ctx.fillStyle = 'rgba(232, 240, 252, 0.9)';
+      ctx.fillStyle = palette.boxText;
       ctx.fillText(text, box.x + 4, box.y + box.h / 2 + 0.5);
     }
     ctx.restore();
@@ -1118,13 +1596,14 @@ export class GraphView {
     const { ctx, width: w, height: h } = this;
     const x = this.screenAt(pinned.x, 0).x;
     if (!Number.isFinite(x) || x < 0 || x > w) return;
+    const palette = this.palette();
 
     ctx.save();
     ctx.beginPath();
     ctx.rect(0, 0, w, h);
     ctx.clip();
     ctx.setLineDash([4, 5]);
-    ctx.strokeStyle = 'rgba(220, 230, 245, 0.38)';
+    ctx.strokeStyle = palette.label;
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(Math.round(x) + 0.5, 0);
@@ -1148,7 +1627,7 @@ export class GraphView {
         ctx.arc(point.x, point.y, 3, 0, Math.PI * 2);
         ctx.fillStyle = value.color || '#e8f0fc';
         ctx.fill();
-        ctx.strokeStyle = 'rgba(7, 12, 20, 0.9)';
+        ctx.strokeStyle = palette.markerStroke;
         ctx.lineWidth = 1.2;
         ctx.stroke();
       }
@@ -1156,3 +1635,15 @@ export class GraphView {
     ctx.restore();
   }
 }
+
+/* ------------------------------------------------------------------ */
+/* Formatting helpers for the UI                                       */
+/* ------------------------------------------------------------------ */
+
+export function formatGraphValue(value) {
+  if (typeof value !== 'number') return formatNumber(value);
+  if (!Number.isFinite(value)) return '—';
+  return formatNumber(value, 6);
+}
+
+export { compileMath, compileLine };

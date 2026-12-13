@@ -147,31 +147,7 @@
       </section>
 
       <section class="pane pane-graph" data-pane="graph" hidden>
-        <div class="graph-layout">
-          <aside class="card graph-side">
-            <form id="graph-form" class="graph-form" autocomplete="off">
-              <span class="graph-field-label">Equation of x</span>
-              <div class="graph-input-row">
-                <span class="graph-y" aria-hidden="true">y =</span>
-                <input id="graph-input" type="text" inputmode="text" spellcheck="false" placeholder="x^2 - 4" aria-label="Function of x" />
-                <button type="submit" class="graph-add">Plot</button>
-              </div>
-            </form>
-            <p class="graph-error" id="graph-error" role="alert"></p>
-            <ul class="graph-list" id="graph-list"></ul>
-            <p class="graph-empty" id="graph-empty" hidden>No functions yet. Enter one above to draw it.</p>
-            <p class="graph-hint">Drag to move. Scroll to zoom. Click to pin a point. Key features are marked. Angles are in radians.</p>
-          </aside>
-          <div class="graph-stage">
-            <canvas id="graph-canvas" aria-label="Function plot"></canvas>
-            <div class="graph-zoom">
-              <button type="button" data-zoom="in" aria-label="Zoom in" title="Zoom in">+</button>
-              <button type="button" data-zoom="out" aria-label="Zoom out" title="Zoom out">−</button>
-              <button type="button" data-zoom="reset" aria-label="Reset view" title="Reset view">⌂</button>
-            </div>
-            <div class="graph-readout" id="graph-readout">x = 0</div>
-          </div>
-        </div>
+        <div id="graph-workspace" class="graph-workspace"></div>
       </section>
 
       <section class="pane pane-converter" data-pane="converter" hidden>

@@ -20,7 +20,7 @@ import {
   CURRENCY_CATEGORY,
   ConvertError,
 } from './convert.js';
-import { compileExpression, GraphError, GraphView } from './graph.js';
+import { GraphWorkspace } from './workspace.js';
 import {
   parseISODate,
   toISODate,
@@ -104,6 +104,7 @@ function applyTheme(theme, persist = true) {
   }
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.content = next === 'light' ? '#f4f7fb' : '#0d1016';
+  graphWorkspace?.setTheme(next);
   if (persist) STORE.set('calc.theme', next);
 }
 
@@ -174,11 +175,11 @@ const state = {
     },
   },
   dates: { tab: 'diff', sign: 1 },
-  graph: { equations: [], nextId: 1 },
+  graph: { items: [], sliders: [], nextId: 1 },
 };
 
 const ui = { error: '', lastFocus: null };
-let graphView = null;
+let graphWorkspace = null;
 
 /* ------------------------------------------------------------------ */
 /* Key definitions                                                     */
@@ -515,8 +516,7 @@ function render() {
     else renderBasic();
   } else if (meta.pane === 'graph') {
     ensureGraph();
-    renderGraphList();
-    graphView?.draw();
+    graphWorkspace?.resize();
   } else if (meta.pane === 'converter') {
     updateConversion();
   } else if (meta.pane === 'date') {
@@ -1443,153 +1443,18 @@ function updateDateResults() {
 /* Graphing                                                            */
 /* ------------------------------------------------------------------ */
 
-const GRAPH_COLORS = ['#6cb6ff', '#ffb86b', '#a78bfa', '#5ee0b0', '#ff8bab', '#ffe08a', '#7dd3fc', '#f472b6', '#c084fc', '#4ade80'];
-const GRAPH_LIMIT = 10;
-
-function showGraphError(message) {
-  $('#graph-error').textContent = message || '';
-}
-
 function ensureGraph() {
-  if (!graphView) {
-    const canvas = $('#graph-canvas');
-    if (!canvas) return;
-    graphView = new GraphView(canvas, { onHover: updateGraphReadout });
-    $('#graph-readout').textContent = 'Drag to move · scroll to zoom';
-    if (state.graph.equations.length === 0) addEquation('x^2', true);
-    else graphView.setFunctions(state.graph.equations);
+  if (!graphWorkspace) {
+    const root = $('#graph-workspace');
+    if (!root) return;
+    graphWorkspace = new GraphWorkspace(state.graph);
+    graphWorkspace.mount(root);
   }
-  graphView.draw();
-}
-
-function addEquation(input, quiet = false) {
-  if (state.graph.equations.length >= GRAPH_LIMIT) {
-    showGraphError(`You can plot up to ${GRAPH_LIMIT} functions.`);
-    return false;
-  }
-  try {
-    const compiled = compileExpression(input);
-    const key = compiled.source.toLowerCase().replace(/\s+/g, '');
-    if (state.graph.equations.some((eq) => eq.key === key)) {
-      showGraphError('This function is already on the plot.');
-      return false;
-    }
-    const equation = {
-      id: state.graph.nextId++,
-      source: compiled.source,
-      key,
-      evaluate: compiled.evaluate,
-      visible: true,
-      color: GRAPH_COLORS[state.graph.equations.length % GRAPH_COLORS.length],
-    };
-    state.graph.equations.push(equation);
-    showGraphError('');
-    renderGraphList();
-    graphView?.setFunctions(state.graph.equations);
-    return true;
-  } catch (error) {
-    if (error instanceof GraphError) {
-      if (!quiet) showGraphError(error.message);
-      return false;
-    }
-    throw error;
-  }
-}
-
-function removeEquation(id) {
-  state.graph.equations = state.graph.equations.filter((equation) => equation.id !== id);
-  renderGraphList();
-  graphView?.setFunctions(state.graph.equations);
-}
-
-function renderGraphList() {
-  const list = $('#graph-list');
-  if (!list) return;
-  list.replaceChildren(
-    ...state.graph.equations.map((equation) => {
-      const li = document.createElement('li');
-      li.className = 'graph-item';
-
-      const dot = document.createElement('button');
-      dot.type = 'button';
-      dot.className = 'graph-dot';
-      dot.style.background = equation.color;
-      dot.setAttribute('aria-pressed', String(equation.visible));
-      dot.setAttribute('aria-label', `${equation.visible ? 'Hide' : 'Show'} y = ${equation.source}`);
-      dot.title = equation.visible ? 'Hide this function' : 'Show this function';
-      dot.addEventListener('click', () => {
-        equation.visible = !equation.visible;
-        renderGraphList();
-        graphView?.setFunctions(state.graph.equations);
-      });
-
-      const label = document.createElement('span');
-      label.className = 'graph-eq';
-      label.textContent = `y = ${equation.source}`;
-      label.title = `y = ${equation.source}`;
-
-      const remove = document.createElement('button');
-      remove.type = 'button';
-      remove.className = 'graph-remove';
-      remove.textContent = '×';
-      remove.setAttribute('aria-label', `Remove y = ${equation.source}`);
-      remove.addEventListener('click', () => removeEquation(equation.id));
-
-      li.append(dot, label, remove);
-      return li;
-    }),
-  );
-  $('#graph-empty').hidden = state.graph.equations.length > 0;
-}
-
-function formatGraphValue(value) {
-  if (!Number.isFinite(value)) return '—';
-  if (value === 0) return '0';
-  const abs = Math.abs(value);
-  if (abs >= 1e5 || abs < 1e-3) {
-    return value
-      .toExponential(3)
-      .replace(/\.?0+e/, 'e')
-      .replace('e+', 'e');
-  }
-  return String(Number(value.toPrecision(5)));
-}
-
-function updateGraphReadout(info) {
-  const readout = $('#graph-readout');
-  if (!readout) return;
-  if (!info) {
-    readout.textContent = 'Drag to move · scroll to zoom';
-    readout.title = '';
-    return;
-  }
-  const xText = `x = ${formatGraphValue(info.x)}`;
-  const values = info.values.slice(0, 2).map((item) => `y = ${formatGraphValue(item.y)}`);
-  const featureText = info.feature ? ` · ${info.feature.short || info.feature.label}` : '';
-  readout.textContent = `${xText}${values.length ? ` · ${values.join(' · ')}` : ''}${featureText}`;
-  readout.title = info.feature ? info.feature.label : '';
+  graphWorkspace.resize();
 }
 
 function initGraph() {
-  $('#graph-form').addEventListener('submit', (event) => {
-    event.preventDefault();
-    const input = $('#graph-input');
-    if (addEquation(input.value)) {
-      input.value = '';
-      input.focus();
-    }
-  });
-  $('#graph-input').addEventListener('input', () => showGraphError(''));
-  $$('.graph-zoom button').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      if (!graphView) return;
-      const action = btn.dataset.zoom;
-      if (action === 'in') graphView.zoom(1.5);
-      else if (action === 'out') graphView.zoom(1 / 1.5);
-      else graphView.resetView();
-    });
-  });
-  renderGraphList();
+  /* The graphing workspace creates its own controls on first use. */
 }
 
 /* ------------------------------------------------------------------ */
