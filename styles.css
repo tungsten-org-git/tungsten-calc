@@ -1683,6 +1683,13 @@ input.conv-input:focus {
     gap: 6px;
   }
 
+  /* The scientific pad stacks two key grids. Keep auto rows so its
+     contents set the height; fixed rows made the keys overflow into
+     the footer on phones. */
+  .pad-sci {
+    grid-auto-rows: auto;
+  }
+
   .pad-programmer {
     grid-auto-rows: 48px;
   }
