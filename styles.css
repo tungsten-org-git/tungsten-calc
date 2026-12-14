@@ -720,7 +720,7 @@ svg {
 
 .conv-row {
   display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) minmax(120px, 200px);
+  grid-template-columns: 44px minmax(0, 1fr) minmax(120px, 240px);
   align-items: center;
   gap: 10px;
   padding: 12px 0;

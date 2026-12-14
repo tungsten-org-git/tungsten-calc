@@ -1049,7 +1049,10 @@ function rebuildUnits() {
         const option = document.createElement('option');
         option.value = unit.id;
         option.textContent =
-          category.id === 'currency' ? `${unit.id} — ${unit.name}` : `${unit.name} (${unit.symbol})`;
+          category.id === 'currency'
+            ? `${unit.id} — ${unit.label || unit.name}`
+            : `${unit.name} (${unit.symbol})`;
+        option.title = unit.name;
         option.selected = unit.id === selected;
         if (parent) parent.append(option);
         else nodes.push(option);
@@ -1322,6 +1325,8 @@ function updateConversion() {
   const to = getUnit(category, converter.to) || category.units[1] || category.units[0];
   if (from.id !== converter.from) converter.from = from.id;
   if (to.id !== converter.to) converter.to = to.id;
+  $('#conv-from-unit').title = `${from.id} — ${from.name}`;
+  $('#conv-to-unit').title = `${to.id} — ${to.name}`;
 
   if (category.id === 'currency') renderCurrencyNotes(from, to);
   else renderCurrencyNotes(null, null);

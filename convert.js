@@ -231,15 +231,48 @@ export const CURRENCY_NAMES = {
   TWD: 'New Taiwan dollar',
   ISK: 'Icelandic króna',
   HRK: 'Croatian kuna',
+  CLF: 'Chilean Unit of Account (UF)',
+  CNH: 'Offshore Chinese yuan',
+  FOK: 'Faroese króna',
+  GGP: 'Guernsey pound',
+  IMP: 'Isle of Man pound',
+  JEP: 'Jersey pound',
+  KID: 'Kiribati dollar',
+  SLE: 'Sierra Leonean leone',
+  SLL: 'Sierra Leonean leone (old)',
+  TVD: 'Tuvaluan dollar',
+  XCG: 'Caribbean guilder',
+  ZWG: 'Zimbabwe Gold',
+  ZWL: 'Zimbabwean dollar (old)',
+};
+
+/* Shorter labels for the select, where long names are cut off.
+   The full name stays available as the option title and in currency notes. */
+export const CURRENCY_SHORT_NAMES = {
+  ANG: 'Antillean guilder',
+  BAM: 'Bosnian mark',
+  CLF: 'Chilean unit (UF)',
+  FKP: 'Falkland pound',
+  KYD: 'Cayman dollar',
+  PGK: 'PNG kina',
+  SBD: 'Solomon dollar',
+  SLE: 'Sierra Leone leone',
+  SLL: 'Leone (old)',
+  STN: 'São Tomé dobra',
+  TTD: 'T&T dollar',
+  XAF: 'Central CFA franc',
+  XOF: 'West CFA franc',
+  XDR: 'IMF SDR',
+  ZWL: 'Zimbabwe dollar (old)',
 };
 
 export const CRYPTO_LIST = [
   { id: 'BTC', name: 'Bitcoin', gecko: 'bitcoin' },
   { id: 'ETH', name: 'Ethereum', gecko: 'ethereum' },
   { id: 'USDT', name: 'Tether', gecko: 'tether' },
-  { id: 'BNB', name: 'BNB', gecko: 'binancecoin' },
+  { id: 'BNB', name: 'Binance Coin', gecko: 'binancecoin' },
   { id: 'SOL', name: 'Solana', gecko: 'solana' },
-  { id: 'XRP', name: 'XRP', gecko: 'ripple' },
+  { id: 'XRP', name: 'Ripple', gecko: 'ripple' },
   { id: 'USDC', name: 'USD Coin', gecko: 'usd-coin' },
   { id: 'ADA', name: 'Cardano', gecko: 'cardano' },
   { id: 'DOGE', name: 'Dogecoin', gecko: 'dogecoin' },
@@ -421,6 +454,10 @@ export function currencyNotesFor(fromId, toId) {
   return notes;
 }
 
+export function currencyLabel(code) {
+  return CURRENCY_SHORT_NAMES[code] || currencyName(code);
+}
+
 function isFiatCode(code) {
   if (!/^[A-Z]{3}$/.test(code)) return false;
   if (METALS.has(code) || CRYPTO_IDS.has(code)) return false;
@@ -435,6 +472,7 @@ export const CURRENCY_CATEGORY = {
   units: Object.keys(CURRENCY_NAMES).map((code) => ({
     id: code,
     name: CURRENCY_NAMES[code],
+    label: currencyLabel(code),
     symbol: code,
     group: 'Currencies',
   })),
@@ -710,7 +748,14 @@ export function buildMoneyUnits({ fiatRates, cryptoPrices, stockPrices } = {}) {
 
   for (const code of fiatCodes) {
     const rate = Number(fiatRates[code]);
-    units.push({ id: code, name: currencyName(code), symbol: code, group: 'Currencies', usd: 1 / rate });
+    units.push({
+      id: code,
+      name: currencyName(code),
+      label: currencyLabel(code),
+      symbol: code,
+      group: 'Currencies',
+      usd: 1 / rate,
+    });
     usd[code] = 1 / rate;
   }
   for (const coin of CRYPTO_LIST) {
