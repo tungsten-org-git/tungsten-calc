@@ -1998,6 +1998,73 @@ body.rail-collapsed .rail {
   display: none;
 }
 
+.conv-notes {
+  margin-top: 12px;
+  padding: 11px 13px;
+  border: 1px solid var(--line-soft);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.conv-notes-title {
+  margin: 0 0 7px;
+  color: var(--muted);
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+}
+
+.conv-notes-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.conv-notes-list li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.conv-note-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.conv-note-head strong {
+  color: var(--text);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.conv-note-kind {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 0.61rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.conv-notes-list li.is-restricted .conv-note-kind {
+  background: rgba(224, 178, 91, 0.15);
+  color: var(--warn);
+}
+
+.conv-note-text {
+  color: var(--muted);
+  font-size: 0.74rem;
+  line-height: 1.45;
+}
+
 .rate-note.is-cached {
   color: var(--warn);
 }

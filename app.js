@@ -17,6 +17,7 @@ import {
   fetchCryptoPrices,
   fetchStockPrices,
   buildMoneyUnits,
+  currencyNotesFor,
   CURRENCY_CATEGORY,
   ConvertError,
 } from './convert.js';
@@ -1243,6 +1244,40 @@ async function loadMoney(force = false) {
   });
 }
 
+function renderCurrencyNotes(from, to) {
+  const wrap = $('#conv-notes');
+  const list = $('#conv-notes-list');
+  if (!wrap || !list) return;
+  const notes = from && to ? currencyNotesFor(from.id, to.id) : [];
+  if (!notes.length) {
+    list.replaceChildren();
+    wrap.hidden = true;
+    return;
+  }
+  const labels = { peg: 'Peg', fixed: 'Fixed rate', restricted: 'Exchange controls' };
+  list.replaceChildren(...notes.map((note) => {
+    const item = document.createElement('li');
+    item.className = note.kind === 'restricted' ? 'is-restricted' : 'is-pegged';
+    const head = document.createElement('span');
+    head.className = 'conv-note-head';
+    if (note.code) {
+      const code = document.createElement('strong');
+      code.textContent = note.code;
+      head.append(code);
+    }
+    const kind = document.createElement('span');
+    kind.className = 'conv-note-kind';
+    kind.textContent = note.code ? labels[note.kind] || 'Note' : 'Pair note';
+    head.append(kind);
+    const text = document.createElement('span');
+    text.className = 'conv-note-text';
+    text.textContent = note.text;
+    item.append(head, text);
+    return item;
+  }));
+  wrap.hidden = false;
+}
+
 function updateConversion() {
   if (!$('#conv-to')) return;
   const converter = state.converter;
@@ -1254,6 +1289,8 @@ function updateConversion() {
   const compare = $('#conv-compare');
   note.classList.remove('is-error');
   note.classList.toggle('is-cached', Boolean(money.cached));
+
+  if (category.id !== 'currency' || !category.units.length) renderCurrencyNotes(null, null);
 
   if (category.id === 'currency') {
     refresh.hidden = false;
@@ -1285,6 +1322,9 @@ function updateConversion() {
   const to = getUnit(category, converter.to) || category.units[1] || category.units[0];
   if (from.id !== converter.from) converter.from = from.id;
   if (to.id !== converter.to) converter.to = to.id;
+
+  if (category.id === 'currency') renderCurrencyNotes(from, to);
+  else renderCurrencyNotes(null, null);
 
   const raw = String(converter.amount ?? '').replace(/,/g, '').trim();
   const value = raw === '' ? NaN : Number(raw);

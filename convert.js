@@ -306,6 +306,121 @@ export function currencyName(code) {
   }
 }
 
+/* Notes for currencies that are pegged, controlled, or not freely
+   exchangeable. Rates and rules checked in December 2026. */
+export const CURRENCY_NOTES = {
+  AED: { kind: 'peg', text: 'The UAE dirham is pegged to the US dollar at 3.6725.' },
+  SAR: { kind: 'peg', text: 'The Saudi riyal is pegged to the US dollar at 3.75.' },
+  QAR: { kind: 'peg', text: 'The Qatari riyal is pegged to the US dollar at 3.64.' },
+  OMR: { kind: 'peg', text: 'The Omani rial is pegged to the US dollar at 0.3845.' },
+  BHD: { kind: 'peg', text: 'The Bahraini dinar is pegged to the US dollar at 0.376.' },
+  JOD: { kind: 'peg', text: 'The Jordanian dinar is pegged to the US dollar at 0.709.' },
+  KWD: { kind: 'peg', text: 'The Kuwaiti dinar is pegged to an undisclosed basket of currencies, not one fixed rate.' },
+  HKD: { kind: 'peg', text: 'The Hong Kong dollar is held in a 7.75 to 7.85 band per US dollar.' },
+  DKK: { kind: 'peg', text: 'The Danish krone is held near 7.46038 per euro under ERM II, with a 2.25% band.' },
+  BAM: { kind: 'peg', text: 'The Bosnia and Herzegovina mark is pegged at 1.95583 per euro.' },
+  BGN: { kind: 'fixed', text: 'Bulgaria adopted the euro on 1 January 2026. The fixed conversion is 1.95583 BGN per euro.' },
+  XOF: { kind: 'peg', text: 'The West African CFA franc is pegged to the euro at 655.957. Eight countries use it.' },
+  XAF: { kind: 'peg', text: 'The Central African CFA franc is pegged to the euro at 655.957. Six countries use it.' },
+  XPF: { kind: 'peg', text: 'The CFP franc is pegged to the euro at 119.331742. Three Pacific territories use it.' },
+  KMF: { kind: 'peg', text: 'The Comorian franc is pegged to the euro at 491.96775.' },
+  CVE: { kind: 'peg', text: 'Cape Verde pegs the escudo to the euro at 110.265.' },
+  STN: { kind: 'peg', text: 'São Tomé and Príncipe pegs the dobra to the euro at 24.5.' },
+  DJF: { kind: 'peg', text: 'Djibouti pegs the franc to the US dollar at 177.721.' },
+  XCD: { kind: 'peg', text: 'The Eastern Caribbean dollar is pegged at 2.70 per US dollar. Eight countries use it.' },
+  BSD: { kind: 'peg', text: 'The Bahamian dollar is pegged at 1 per US dollar.' },
+  BBD: { kind: 'peg', text: 'Barbados pegs the dollar at 2 per US dollar.' },
+  BZD: { kind: 'peg', text: 'Belize pegs the dollar at 2 per US dollar.' },
+  BMD: { kind: 'peg', text: 'The Bermudian dollar is pegged at 1 per US dollar.' },
+  KYD: { kind: 'peg', text: 'The Cayman Islands dollar is fixed at 1.20 US dollars, or 0.8333 per US dollar.' },
+  AWG: { kind: 'peg', text: 'Aruba pegs the florin at 1.79 per US dollar.' },
+  XCG: { kind: 'peg', text: 'Curaçao and Sint Maarten peg the Caribbean guilder at 1.79 per US dollar. It replaced the Antillean guilder in 2025.' },
+  BTN: { kind: 'peg', text: 'Bhutan pegs the ngultrum at 1 per Indian rupee.' },
+  NPR: { kind: 'peg', text: 'Nepal pegs the rupee at 1.60 per Indian rupee.' },
+  BND: { kind: 'peg', text: 'Brunei pegs the dollar at 1 per Singapore dollar.' },
+  LSL: { kind: 'peg', text: 'Lesotho pegs the loti at 1 per South African rand.' },
+  NAD: { kind: 'peg', text: 'Namibia pegs the dollar at 1 per South African rand.' },
+  SZL: { kind: 'peg', text: 'Eswatini pegs the lilangeni at 1 per South African rand.' },
+  IRR: {
+    kind: 'restricted',
+    restricted: true,
+    text: 'Iran: the rial cannot be freely exchanged. The listed rate is an official rate; the open-market rate can be much higher.',
+  },
+  CUP: {
+    kind: 'restricted',
+    restricted: true,
+    text: 'Cuba: the peso cannot be freely exchanged. Several official rates exist, and they differ from the informal rate.',
+  },
+  SYP: {
+    kind: 'restricted',
+    restricted: true,
+    text: 'Syria: the pound cannot be freely exchanged. The official rate is lower than the parallel rate.',
+  },
+  KPW: {
+    kind: 'restricted',
+    restricted: true,
+    text: 'North Korea: the won cannot be freely exchanged. The official rate is not a usable market rate.',
+  },
+  TMT: {
+    kind: 'restricted',
+    restricted: true,
+    text: 'Turkmenistan: the manat cannot be freely exchanged at the official rate. Most people must use a much higher street rate.',
+  },
+  VES: {
+    kind: 'restricted',
+    restricted: true,
+    text: 'Venezuela: foreign exchange is rationed. The official rate can differ from the street rate.',
+  },
+  YER: {
+    kind: 'restricted',
+    restricted: true,
+    text: 'Yemen: two currency areas use different rates. The rial cannot be freely exchanged.',
+  },
+  MMK: {
+    kind: 'restricted',
+    restricted: true,
+    text: 'Myanmar: several official rates and exchange controls apply. The reference rate is far below the market rate.',
+  },
+  SDG: {
+    kind: 'restricted',
+    restricted: true,
+    text: 'Sudan: no single rate is in use. Bank, bureau and street rates differ widely.',
+  },
+  IQD: {
+    kind: 'restricted',
+    restricted: true,
+    text: 'Iraq: the dinar has an official peg, but dollar access is limited and the market rate is higher.',
+  },
+  ERN: {
+    kind: 'restricted',
+    restricted: true,
+    text: 'Eritrea: the nakfa is pegged at 15 per US dollar, but exchange controls apply and the market rate is higher.',
+  },
+  LBP: {
+    kind: 'restricted',
+    restricted: true,
+    text: 'Lebanon: the official rate is 89,500 pounds per US dollar. Banking restrictions still limit access.',
+  },
+};
+
+/** Notes for a currency pair, in from/to order, with no duplicate codes. */
+export function currencyNotesFor(fromId, toId) {
+  const codes = [...new Set([fromId, toId].filter(Boolean))];
+  const notes = codes
+    .filter((code) => CURRENCY_NOTES[code])
+    .map((code) => ({ code, ...CURRENCY_NOTES[code] }));
+  const bothRestricted =
+    codes.length === 2 && codes.every((code) => CURRENCY_NOTES[code] && CURRENCY_NOTES[code].restricted);
+  if (bothRestricted) {
+    notes.push({
+      code: '',
+      kind: 'restricted',
+      text: 'Both currencies have exchange controls. A direct exchange may not be possible.',
+    });
+  }
+  return notes;
+}
+
 function isFiatCode(code) {
   if (!/^[A-Z]{3}$/.test(code)) return false;
   if (METALS.has(code) || CRYPTO_IDS.has(code)) return false;
