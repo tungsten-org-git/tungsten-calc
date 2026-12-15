@@ -112,3 +112,62 @@ export function shiftDate(date, parts = {}, sign = 1) {
   if (weeks || days) result = addDays(result, (weeks * 7 + days) * sign);
   return result;
 }
+
+/**
+ * Count Monday-to-Friday days between two dates.
+ *
+ * With includeStart false, the start date is not counted and the end date is.
+ * Both orders give positive counts; `forward` reports which date was first.
+ */
+export function businessDayCount(start, end, { includeStart = false } = {}) {
+  const startUTC = toUTC(start);
+  const endUTC = toUTC(end);
+  const forward = startUTC <= endUTC;
+  const low = Math.min(startUTC, endUTC);
+  const high = Math.max(startUTC, endUTC);
+  const first = includeStart ? low : low + 86400000;
+
+  if (first > high) {
+    return { forward, businessDays: 0, weekendDays: 0, calendarDays: 0, workWeeks: 0 };
+  }
+
+  const calendarDays = Math.round((high - first) / 86400000) + 1;
+  const fullWeeks = Math.floor(calendarDays / 7);
+  const rest = calendarDays % 7;
+  const firstWeekday = new Date(first).getUTCDay();
+  let businessDays = fullWeeks * 5;
+
+  for (let i = 0; i < rest; i += 1) {
+    const day = (firstWeekday + i) % 7;
+    if (day !== 0 && day !== 6) businessDays += 1;
+  }
+
+  return {
+    forward,
+    businessDays,
+    weekendDays: calendarDays - businessDays,
+    calendarDays,
+    workWeeks: businessDays / 5,
+  };
+}
+
+/**
+ * The next birthday on or after `on`, plus the number of days until it.
+ * Returns null when `on` is before the birth date.
+ */
+export function nextBirthday(birth, on) {
+  const diff = dateDifference(birth, on);
+  if (!diff.forward) return null;
+
+  let years = Math.abs(diff.years);
+  let date = addMonths(birth, years * 12);
+  if (toUTC(date) < toUTC(on)) {
+    years += 1;
+    date = addMonths(birth, years * 12);
+  }
+
+  return {
+    date,
+    days: Math.round((toUTC(date) - toUTC(on)) / 86400000),
+  };
+}

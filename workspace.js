@@ -371,6 +371,74 @@ export class GraphWorkspace {
           </div>
         </div>
 
+        <details class="gw-cheatsheet">
+          <summary>Function reference</summary>
+          <div class="gw-cheat-body">
+            <p class="gw-cheat-lead">Type a line, then press Plot. Angles follow the Radians or Degrees setting.</p>
+            <div class="gw-cheat-group">
+              <h4>Basics</h4>
+              <dl class="gw-cheat-list">
+                <div class="gw-cheat-row"><dt><code>x^2 - 4</code></dt><dd>Plot y = x² − 4</dd></div>
+                <div class="gw-cheat-row"><dt><code>x^2 + y^2 = 9</code></dt><dd>Implicit curve</dd></div>
+                <div class="gw-cheat-row"><dt><code>y &lt; x^2 + 1</code></dt><dd>Inequality, with shading</dd></div>
+                <div class="gw-cheat-row"><dt><code>{x &gt; 0}</code></dt><dd>Restrict the domain</dd></div>
+                <div class="gw-cheat-row"><dt><code>{x &lt; 0: -x, x &gt;= 0: x}</code></dt><dd>Piecewise function</dd></div>
+                <div class="gw-cheat-row"><dt><code>(cos(t), sin(t))</code></dt><dd>Parametric curve</dd></div>
+                <div class="gw-cheat-row"><dt><code>r = 2 + cos(theta)</code></dt><dd>Polar curve</dd></div>
+                <div class="gw-cheat-row"><dt><code>z = x^2 - y^2</code></dt><dd>3D surface</dd></div>
+              </dl>
+            </div>
+            <div class="gw-cheat-group">
+              <h4>Calculus</h4>
+              <dl class="gw-cheat-list">
+                <div class="gw-cheat-row"><dt><code>f(x) = x^2</code></dt><dd>Name a function</dd></div>
+                <div class="gw-cheat-row"><dt><code>f'(x)</code></dt><dd>Plot the derivative</dd></div>
+                <div class="gw-cheat-row"><dt><code>derivative(x^2, 3)</code></dt><dd>Slope at x = 3</dd></div>
+                <div class="gw-cheat-row"><dt><code>nthderiv(x^4, 2, 2)</code></dt><dd>Second derivative at x = 2</dd></div>
+                <div class="gw-cheat-row"><dt><code>int(x^2, 0, 1)</code></dt><dd>Definite integral</dd></div>
+                <div class="gw-cheat-row"><dt><code>sum(n, 1, 10)</code></dt><dd>Sum from 1 to 10</dd></div>
+                <div class="gw-cheat-row"><dt><code>prod(n, 1, 5)</code></dt><dd>Product from 1 to 5</dd></div>
+              </dl>
+            </div>
+            <div class="gw-cheat-group">
+              <h4>Functions</h4>
+              <dl class="gw-cheat-list">
+                <div class="gw-cheat-row"><dt><code>sin(x)</code> <code>cos(x)</code> <code>tan(x)</code></dt><dd>Trigonometry</dd></div>
+                <div class="gw-cheat-row"><dt><code>asin(x)</code> <code>acos(x)</code> <code>atan(x)</code></dt><dd>Inverse trigonometry</dd></div>
+                <div class="gw-cheat-row"><dt><code>ln(x)</code> <code>exp(x)</code></dt><dd>Natural log and eˣ</dd></div>
+                <div class="gw-cheat-row"><dt><code>sqrt(x)</code> <code>cbrt(x)</code></dt><dd>Square and cube roots</dd></div>
+                <div class="gw-cheat-row"><dt><code>abs(x)</code> <code>floor(x)</code> <code>ceil(x)</code></dt><dd>Absolute value and rounding</dd></div>
+                <div class="gw-cheat-row"><dt><code>min(a, b)</code> <code>max(a, b)</code></dt><dd>Smaller and larger value</dd></div>
+                <div class="gw-cheat-row"><dt><code>mod(x, 3)</code> <code>gcd(a, b)</code></dt><dd>Remainder and divisor</dd></div>
+                <div class="gw-cheat-row"><dt><code>fact(n)</code> <code>ncr(n, k)</code></dt><dd>Factorial and combinations</dd></div>
+              </dl>
+            </div>
+            <div class="gw-cheat-group">
+              <h4>Lists and statistics</h4>
+              <dl class="gw-cheat-list">
+                <div class="gw-cheat-row"><dt><code>[1, 2, 3]</code></dt><dd>List of values</dd></div>
+                <div class="gw-cheat-row"><dt><code>[1...5]</code></dt><dd>Range from 1 to 5</dd></div>
+                <div class="gw-cheat-row"><dt><code>[n^2 for n = [1...5]]</code></dt><dd>List comprehension</dd></div>
+                <div class="gw-cheat-row"><dt><code>mean([1, 2, 3])</code></dt><dd>Average; also median and total</dd></div>
+                <div class="gw-cheat-row"><dt><code>stdev([1, 2, 3])</code></dt><dd>Sample standard deviation</dd></div>
+                <div class="gw-cheat-row"><dt><code>cov(A, B)</code> <code>corr(A, B)</code></dt><dd>Covariance and correlation</dd></div>
+                <div class="gw-cheat-row"><dt><code>normalpdf(x, 0, 1)</code></dt><dd>Normal density; also normalcdf</dd></div>
+                <div class="gw-cheat-row"><dt><code>binomialpdf(k, 10, 0.5)</code></dt><dd>Binomial probability</dd></div>
+              </dl>
+            </div>
+            <div class="gw-cheat-group">
+              <h4>Variables, sliders and models</h4>
+              <dl class="gw-cheat-list">
+                <div class="gw-cheat-row"><dt><code>a = 2</code></dt><dd>Slider; then use a in a plot</dd></div>
+                <div class="gw-cheat-row"><dt><code>a*x^2</code></dt><dd>Curve that follows the slider</dd></div>
+                <div class="gw-cheat-row"><dt><code>y ~ a*x + b</code></dt><dd>Regression in the Table tab</dd></div>
+                <div class="gw-cheat-row"><dt><code>3 + 4*i</code></dt><dd>Complex number; turn on Complex</dd></div>
+                <div class="gw-cheat-row"><dt><code>det([[1, 2], [3, 4]])</code></dt><dd>Matrix determinant; also inv and rref</dd></div>
+              </dl>
+            </div>
+          </div>
+        </details>
+
         <div class="gw-options">
           <label class="gw-check"><input type="checkbox" data-gw-features ${this.model.showFeatures ? 'checked' : ''} /> Key points</label>
           <label class="gw-check"><input type="checkbox" data-gw-intersections ${this.model.showIntersections ? 'checked' : ''} /> Intersections</label>

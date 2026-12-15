@@ -100,6 +100,10 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg>
             <span>Memory</span>
           </button>
+          <button class="chip chip--keys" id="shortcuts-btn" type="button" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts" aria-haspopup="dialog" aria-controls="shortcuts-dialog">
+            <span class="chip-keys-mark" aria-hidden="true">?</span>
+            <span class="chip-keys-label">Keys</span>
+          </button>
         </div>
       </header>
 
@@ -110,6 +114,10 @@
             <span id="display-mode">Standard</span>
             <span class="display-angle" id="display-angle" hidden>DEG</span>
             <span class="display-flags" id="display-flags" hidden></span>
+            <button class="display-action" id="send-to-converter" type="button" title="Use this value in the converter">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h13l-3.5-3.5"/><path d="M20 16H7l3.5 3.5"/></svg>
+              <span>Convert</span>
+            </button>
           </div>
           <div class="expr" id="expr">&nbsp;</div>
           <div class="value" id="value" aria-live="polite">0</div>
@@ -133,6 +141,7 @@
           <button class="mem-btn" data-action="mem-add" type="button" title="Memory add (Ctrl+P)">M+</button>
           <button class="mem-btn" data-action="mem-sub" type="button" title="Memory subtract (Ctrl+Q)">M−</button>
           <button class="mem-btn" data-action="mem-store" type="button" title="Memory store (Ctrl+M)">MS</button>
+          <button class="mem-btn mem-btn--ans" id="ans-btn" data-action="ans" type="button" title="Last answer (A)">Ans</button>
         </div>
 
         <div class="pad" id="pad-standard" aria-label="Tungsten Calculator keypad"></div>
@@ -190,8 +199,10 @@
 
       <section class="pane pane-date" data-pane="date" hidden>
         <div class="tabs" role="tablist" aria-label="Date calculation">
-          <button class="tab is-active" data-date-tab="diff" role="tab" type="button">Difference between dates</button>
-          <button class="tab" data-date-tab="add" role="tab" type="button">Add or subtract</button>
+          <button class="tab is-active" data-date-tab="diff" role="tab" aria-selected="true" type="button">Difference</button>
+          <button class="tab" data-date-tab="add" role="tab" aria-selected="false" type="button">Add or subtract</button>
+          <button class="tab" data-date-tab="age" role="tab" aria-selected="false" type="button">Age</button>
+          <button class="tab" data-date-tab="business" role="tab" aria-selected="false" type="button">Business days</button>
         </div>
 
         <div class="card" data-date-panel="diff">
@@ -238,6 +249,51 @@
             <p class="date-note" id="add-note"></p>
           </div>
         </div>
+
+        <div class="card" data-date-panel="age" hidden>
+          <div class="date-inputs">
+            <label class="field">
+              <span>Birth date</span>
+              <input type="date" id="age-birth" min="0001-01-01" />
+            </label>
+            <label class="field">
+              <span>Age on</span>
+              <input type="date" id="age-on" min="0001-01-01" />
+            </label>
+          </div>
+          <div class="date-result">
+            <div class="big-result" id="age-result">—</div>
+            <div class="date-stats">
+              <div class="stat"><span class="stat-value" id="age-days">—</span><span class="stat-label">Total days</span></div>
+              <div class="stat"><span class="stat-value" id="age-weeks">—</span><span class="stat-label">Total weeks</span></div>
+              <div class="stat"><span class="stat-value" id="age-next">—</span><span class="stat-label">Days to birthday</span></div>
+            </div>
+            <p class="date-note" id="age-note"></p>
+          </div>
+        </div>
+
+        <div class="card" data-date-panel="business" hidden>
+          <div class="date-inputs">
+            <label class="field">
+              <span>From</span>
+              <input type="date" id="biz-from" min="0001-01-01" />
+            </label>
+            <label class="field">
+              <span>To</span>
+              <input type="date" id="biz-to" min="0001-01-01" />
+            </label>
+          </div>
+          <label class="check-field"><input type="checkbox" id="biz-include" /> Count the start date</label>
+          <div class="date-result">
+            <div class="big-result" id="biz-result">—</div>
+            <div class="date-stats">
+              <div class="stat"><span class="stat-value" id="biz-days">—</span><span class="stat-label">Days counted</span></div>
+              <div class="stat"><span class="stat-value" id="biz-weekends">—</span><span class="stat-label">Weekend days</span></div>
+              <div class="stat"><span class="stat-value" id="biz-weeks">—</span><span class="stat-label">Work weeks</span></div>
+            </div>
+            <p class="date-note" id="biz-note"></p>
+          </div>
+        </div>
       </section>
 
       <footer class="site-footer" role="contentinfo">
@@ -271,9 +327,81 @@
       <p class="empty" id="memory-empty" hidden>Memory is empty. Press MS to store the value on screen.</p>
     </div>
     <div class="drawer-foot">
-      <button class="danger-btn" id="drawer-clear" type="button">Clear history</button>
+      <div class="drawer-foot-row">
+        <button class="ghost-btn" id="drawer-copy" type="button">Copy all</button>
+        <button class="danger-btn" id="drawer-clear" type="button">Clear history</button>
+      </div>
+      <span class="sr-only" id="drawer-copy-status" role="status"></span>
     </div>
   </aside>
+
+  <dialog class="shortcuts" id="shortcuts-dialog" aria-labelledby="shortcuts-title">
+    <div class="shortcuts-head">
+      <div>
+        <h2 id="shortcuts-title">Keyboard shortcuts</h2>
+        <p>Shortcuts work when the cursor is not in a text field.</p>
+      </div>
+      <button class="icon-btn" id="shortcuts-close" type="button" aria-label="Close keyboard shortcuts">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <div class="shortcuts-body">
+      <section class="shortcut-group">
+        <h3>Anywhere</h3>
+        <dl class="shortcut-list">
+          <div class="shortcut-row"><dt><kbd>Alt</kbd> + <kbd>1</kbd>…<kbd>6</kbd></dt><dd>Switch mode</dd></div>
+          <div class="shortcut-row"><dt><kbd>Alt</kbd> + <kbd>↑</kbd></dt><dd>Compact window, in Standard mode</dd></div>
+          <div class="shortcut-row"><dt><kbd>Ctrl</kbd> + <kbd>H</kbd></dt><dd>Open history</dd></div>
+          <div class="shortcut-row"><dt><kbd>Ctrl</kbd> + <kbd>V</kbd></dt><dd>Paste and evaluate an expression</dd></div>
+          <div class="shortcut-row"><dt><kbd>?</kbd></dt><dd>Open this list</dd></div>
+          <div class="shortcut-row"><dt><kbd>Esc</kbd></dt><dd>Close a panel, or clear the display</dd></div>
+        </dl>
+      </section>
+      <section class="shortcut-group">
+        <h3>Standard and Scientific</h3>
+        <dl class="shortcut-list">
+          <div class="shortcut-row"><dt><kbd>0</kbd>–<kbd>9</kbd>, <kbd>.</kbd> or <kbd>,</kbd></dt><dd>Enter a number</dd></div>
+          <div class="shortcut-row"><dt><kbd>+</kbd> <kbd>−</kbd> <kbd>*</kbd> <kbd>/</kbd></dt><dd>Operators</dd></div>
+          <div class="shortcut-row"><dt><kbd>Enter</kbd> or <kbd>=</kbd></dt><dd>Calculate</dd></div>
+          <div class="shortcut-row"><dt><kbd>Backspace</kbd></dt><dd>Delete the last digit</dd></div>
+          <div class="shortcut-row"><dt><kbd>Delete</kbd></dt><dd>Clear the entry</dd></div>
+          <div class="shortcut-row"><dt><kbd>r</kbd></dt><dd>One over x</dd></div>
+          <div class="shortcut-row"><dt><kbd>q</kbd></dt><dd>x squared</dd></div>
+          <div class="shortcut-row"><dt><kbd>@</kbd></dt><dd>Square root</dd></div>
+          <div class="shortcut-row"><dt><kbd>a</kbd></dt><dd>Last answer</dd></div>
+          <div class="shortcut-row"><dt><kbd>^</kbd> <kbd>(</kbd> <kbd>)</kbd> <kbd>%</kbd></dt><dd>Scientific operators</dd></div>
+        </dl>
+      </section>
+      <section class="shortcut-group">
+        <h3>Memory</h3>
+        <dl class="shortcut-list">
+          <div class="shortcut-row"><dt><kbd>Ctrl</kbd> + <kbd>M</kbd></dt><dd>Store the display value</dd></div>
+          <div class="shortcut-row"><dt><kbd>Ctrl</kbd> + <kbd>R</kbd></dt><dd>Recall the first value</dd></div>
+          <div class="shortcut-row"><dt><kbd>Ctrl</kbd> + <kbd>P</kbd></dt><dd>Add the display value</dd></div>
+          <div class="shortcut-row"><dt><kbd>Ctrl</kbd> + <kbd>Q</kbd></dt><dd>Subtract the display value</dd></div>
+          <div class="shortcut-row"><dt><kbd>Ctrl</kbd> + <kbd>L</kbd></dt><dd>Clear memory</dd></div>
+        </dl>
+      </section>
+      <section class="shortcut-group">
+        <h3>Programmer</h3>
+        <dl class="shortcut-list">
+          <div class="shortcut-row"><dt><kbd>0</kbd>–<kbd>9</kbd>, <kbd>A</kbd>–<kbd>F</kbd></dt><dd>Enter digits in the current base</dd></div>
+          <div class="shortcut-row"><dt><kbd>Enter</kbd> <kbd>Backspace</kbd> <kbd>Delete</kbd></dt><dd>Calculate, delete a digit, clear the entry</dd></div>
+        </dl>
+      </section>
+      <section class="shortcut-group">
+        <h3>Graph</h3>
+        <dl class="shortcut-list">
+          <div class="shortcut-row"><dt>Arrow keys</dt><dd>Pan, or orbit a 3D plot</dd></div>
+          <div class="shortcut-row"><dt><kbd>+</kbd> <kbd>−</kbd></dt><dd>Zoom in and out</dd></div>
+          <div class="shortcut-row"><dt><kbd>F</kbd></dt><dd>Fit the view to the curves</dd></div>
+          <div class="shortcut-row"><dt><kbd>S</kbd></dt><dd>Square the axes</dd></div>
+          <div class="shortcut-row"><dt><kbd>0</kbd></dt><dd>Reset the view</dd></div>
+        </dl>
+      </section>
+    </div>
+    <p class="shortcuts-foot">Press <kbd>?</kbd> to open this list. <kbd>Esc</kbd> closes it.</p>
+  </dialog>
 
   <script type="module" src="app.js"></script>
 </body>

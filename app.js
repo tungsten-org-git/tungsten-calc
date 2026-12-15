@@ -6,6 +6,7 @@ import {
   formatNumber,
   WORD_SIZES,
   BASE_INFO,
+  ANGLES,
   evaluateExpression,
 } from './calc.js';
 import {
@@ -28,7 +29,10 @@ import {
   today,
   dateDifference,
   shiftDate,
+  addDays,
   formatLongDate,
+  businessDayCount,
+  nextBirthday,
 } from './dates.js';
 
 /* ------------------------------------------------------------------ */
@@ -56,6 +60,31 @@ const STORE = {
     }
   },
 };
+
+const DATE_TABS = ['diff', 'add', 'age', 'business'];
+
+function readLastAnswer() {
+  const saved = STORE.get('calc.ans', null);
+  return Number.isFinite(saved) ? saved : null;
+}
+
+function readDateState() {
+  const saved = STORE.get('calc.dates', null);
+  const tab = saved && DATE_TABS.includes(saved.tab) ? saved.tab : 'diff';
+  const sign = saved && saved.sign === -1 ? -1 : 1;
+  return { tab, sign };
+}
+
+function readConverterState() {
+  const saved = STORE.get('calc.converter', null);
+  if (!saved || typeof saved !== 'object') return null;
+  return {
+    category: typeof saved.category === 'string' ? saved.category : '',
+    from: typeof saved.from === 'string' ? saved.from : '',
+    to: typeof saved.to === 'string' ? saved.to : '',
+    amount: typeof saved.amount === 'string' ? saved.amount.slice(0, 40) : '1',
+  };
+}
 
 async function copyText(text) {
   const value = String(text);
@@ -158,12 +187,14 @@ const state = {
   prog: new ProgrammerCalculator(),
   memory: readMemory(),
   history: readHistory(),
+  lastAnswer: readLastAnswer(),
   drawer: null,
   converter: {
     category: 'length',
     from: 'm',
     to: 'cm',
     amount: '1',
+    pending: null,
     money: {
       units: CURRENCY_CATEGORY.units,
       usd: null,
@@ -175,7 +206,7 @@ const state = {
       savedAt: 0,
     },
   },
-  dates: { tab: 'diff', sign: 1 },
+  dates: readDateState(),
   graph: { items: [], sliders: [], nextId: 1 },
 };
 
@@ -394,6 +425,9 @@ function handleBasic(calc, action, value) {
       case 'const':
         calc.setAnswer(value);
         break;
+      case 'ans':
+        if (state.lastAnswer !== null) calc.setAnswer(state.lastAnswer);
+        break;
       case 'open':
         calc.openParen();
         break;
@@ -408,6 +442,7 @@ function handleBasic(calc, action, value) {
         break;
       case 'angle':
         calc.toggleAngle();
+        if (calc === state.sci) STORE.set('calc.sciAngle', calc.angle);
         break;
       case 'fe-toggle':
         calc.fe = !calc.fe;
@@ -454,6 +489,9 @@ function handleProgrammer(action, value) {
         break;
       case 'not':
         prog.unary('not');
+        break;
+      case 'ans':
+        if (state.lastAnswer !== null) prog.setValue(state.lastAnswer);
         break;
       default:
         break;
@@ -511,6 +549,8 @@ function render() {
     $('#bit-grid').hidden = state.mode !== 'programmer';
     $('#mem-row').hidden = false;
     $('#display-mode').textContent = meta.display;
+    const sendButton = $('#send-to-converter');
+    if (sendButton) sendButton.hidden = state.mode === 'programmer';
     const progExtra = $('#prog-extra');
     if (progExtra) progExtra.hidden = state.mode !== 'programmer';
     if (state.mode === 'programmer') renderProgrammer();
@@ -682,8 +722,16 @@ function renderMemoryBadges() {
 
 function updateMemButtons() {
   const empty = state.memory.length === 0;
+  const ans = $('#ans-btn');
+  if (ans) {
+    const hasAnswer = state.lastAnswer !== null;
+    ans.disabled = !hasAnswer;
+    ans.title = hasAnswer
+      ? `Last answer: ${formatNumber(state.lastAnswer)} (A)`
+      : 'Last answer: calculate first (A)';
+  }
   $$('#mem-row .mem-btn').forEach((btn) => {
-    if (btn.dataset.action === 'mem-store') return;
+    if (btn.dataset.action === 'mem-store' || btn.dataset.action === 'ans') return;
     btn.disabled = empty;
   });
 }
@@ -743,7 +791,14 @@ function handleMemory(action) {
   if (state.drawer === 'memory') renderDrawer();
 }
 
+function setLastAnswer(value) {
+  if (!Number.isFinite(value)) return;
+  state.lastAnswer = value;
+  STORE.set('calc.ans', value);
+}
+
 function recordHistory(engine, numeric) {
+  if (Number.isFinite(numeric)) setLastAnswer(numeric);
   const entry = engine.lastCalculation;
   if (!entry) return;
   const value = Number.isFinite(numeric) ? numeric : null;
@@ -760,6 +815,16 @@ function historySelectionValue(entry) {
   return Number.isFinite(value) ? value : null;
 }
 
+function historyText() {
+  return [...state.history]
+    .reverse()
+    .map((entry) => {
+      const expression = entry.expression.endsWith('=') ? entry.expression : `${entry.expression} =`;
+      return `${expression} ${entry.result}`.trim();
+    })
+    .join('\n');
+}
+
 /* ------------------------------------------------------------------ */
 /* Drawer                                                              */
 /* ------------------------------------------------------------------ */
@@ -773,6 +838,21 @@ function initDrawer() {
   });
   $('#drawer-close').addEventListener('click', closeDrawer);
   $('#scrim').addEventListener('click', closeDrawer);
+  $('#drawer-copy').addEventListener('click', async () => {
+    const button = $('#drawer-copy');
+    const status = $('#drawer-copy-status');
+    const text = historyText();
+    if (!text) return;
+    const ok = await copyText(text);
+    button.textContent = ok ? 'Copied' : 'Copy failed';
+    if (status) {
+      status.textContent = ok ? 'History copied to the clipboard.' : 'Could not copy history.';
+    }
+    window.setTimeout(() => {
+      button.textContent = 'Copy all';
+      if (status) status.textContent = '';
+    }, 1600);
+  });
   $('#drawer-clear').addEventListener('click', () => {
     if (state.drawer === 'history') {
       state.history = [];
@@ -982,6 +1062,12 @@ function renderDrawer() {
   historyEmpty.textContent = 'Nothing yet. Your calculations will appear here.';
   memoryEmpty.textContent = 'Memory is empty. Press MS to store the value on screen.';
 
+  const copy = $('#drawer-copy');
+  if (copy) {
+    copy.hidden = kind !== 'history' || state.history.length === 0;
+    copy.textContent = 'Copy all';
+  }
+
   const clear = $('#drawer-clear');
   clear.textContent = kind === 'history' ? 'Clear history' : 'Clear memory';
   clear.hidden = kind === 'history' ? state.history.length === 0 : state.memory.length === 0;
@@ -1022,6 +1108,34 @@ const DEFAULT_UNITS = {
   pressure: ['bar', 'psi'],
   angle: ['deg', 'rad'],
 };
+
+let converterSaveTimer = 0;
+
+function persistConverterNow() {
+  STORE.set('calc.converter', {
+    category: state.converter.category,
+    from: state.converter.from,
+    to: state.converter.to,
+    amount: state.converter.amount,
+  });
+}
+
+function persistConverter() {
+  window.clearTimeout(converterSaveTimer);
+  converterSaveTimer = window.setTimeout(persistConverterNow, 250);
+}
+
+function applyPendingMoneyUnits() {
+  const pending = state.converter.pending;
+  if (!pending) return;
+  state.converter.pending = null;
+  const category = convertCategory();
+  if (category.id !== 'currency') return;
+  const from = getUnit(category, pending.from);
+  const to = getUnit(category, pending.to);
+  if (from) state.converter.from = from.id;
+  if (to) state.converter.to = to.id;
+}
 
 function convertCategory() {
   if (state.converter.category === 'currency') {
@@ -1074,6 +1188,10 @@ function updateCategoryChips() {
 }
 
 function initConverter() {
+  const saved = readConverterState();
+  if (saved && CONVERT_ORDER.includes(saved.category)) state.converter.category = saved.category;
+  if (saved && saved.amount) state.converter.amount = saved.amount;
+
   const list = $('#cat-list');
   for (const id of CONVERT_ORDER) {
     const category = getCategory(id);
@@ -1088,27 +1206,53 @@ function initConverter() {
     list.appendChild(btn);
   }
 
+  const category = convertCategory();
+  const defaults = DEFAULT_UNITS[state.converter.category] || [
+    category.units[0]?.id,
+    category.units[1]?.id || category.units[0]?.id,
+  ];
+  if (saved) {
+    const from = getUnit(category, saved.from);
+    const to = getUnit(category, saved.to);
+    state.converter.from = from ? from.id : defaults[0];
+    state.converter.to = to ? to.id : defaults[1];
+    if (category.id === 'currency' && (!from || !to)) {
+      state.converter.pending = { from: saved.from, to: saved.to };
+    }
+  } else {
+    state.converter.from = defaults[0];
+    state.converter.to = defaults[1];
+  }
+  $('#conv-from').value = state.converter.amount;
+
   rebuildUnits();
   updateCategoryChips();
 
   $('#conv-from').addEventListener('input', (event) => {
     state.converter.amount = event.target.value;
+    persistConverter();
     updateConversion();
   });
   $('#conv-from-unit').addEventListener('change', (event) => {
     state.converter.from = event.target.value;
+    state.converter.pending = null;
+    persistConverter();
     updateConversion();
   });
   $('#conv-to-unit').addEventListener('change', (event) => {
     state.converter.to = event.target.value;
+    state.converter.pending = null;
+    persistConverter();
     updateConversion();
   });
   $('#conv-swap').addEventListener('click', () => {
     const { from, to } = state.converter;
     state.converter.from = to;
     state.converter.to = from;
+    state.converter.pending = null;
     $('#conv-from-unit').value = to;
     $('#conv-to-unit').value = from;
+    persistConverter();
     updateConversion();
   });
   $('#rate-refresh').addEventListener('click', () => loadMoney(true));
@@ -1127,6 +1271,8 @@ function initConverter() {
   window.addEventListener('online', () => {
     if (state.converter.category === 'currency') loadMoney(true);
   });
+  window.addEventListener('pagehide', persistConverterNow);
+  if (state.converter.category === 'currency') loadMoney();
   updateConversion();
 }
 
@@ -1137,8 +1283,10 @@ function selectCategory(id) {
   state.converter.category = id;
   state.converter.from = defaults[0];
   state.converter.to = defaults[1];
+  state.converter.pending = null;
   updateCategoryChips();
   rebuildUnits();
+  persistConverter();
   if (id === 'currency' && !state.converter.money.usd && !state.converter.money.loading) {
     loadMoney();
   } else {
@@ -1154,6 +1302,7 @@ function applyMoney(fiat, crypto, stocks, savedAt, { stockError = '', fiatError 
     stockPrices: stocks?.prices,
   });
   money.units = built.units.length ? built.units : CURRENCY_CATEGORY.units;
+  applyPendingMoneyUnits();
   money.usd = built.usd;
   money.updated = fiat?.updated || '';
   money.sources = [fiat?.source, crypto?.source, stocks?.source].filter(Boolean).join(' · ');
@@ -1389,21 +1538,31 @@ function describeParts(parts, sign) {
   return `${sign > 0 ? 'Added' : 'Subtracted'} ${pieces.join(', ')}`;
 }
 
+function persistDateState() {
+  STORE.set('calc.dates', { tab: state.dates.tab, sign: state.dates.sign });
+}
+
 function initDates() {
-  const iso = toISODate(today());
+  const now = today();
+  const iso = toISODate(now);
   $('#diff-from').value = iso;
   $('#diff-to').value = iso;
   $('#add-date').value = iso;
+  $('#age-on').value = iso;
+  $('#biz-from').value = iso;
+  $('#biz-to').value = toISODate(addDays(now, 30));
 
-  ['#diff-from', '#diff-to'].forEach((selector) => {
+  ['#diff-from', '#diff-to', '#age-birth', '#age-on', '#biz-from', '#biz-to'].forEach((selector) => {
     $(selector).addEventListener('change', updateDateResults);
   });
   ['#add-date', '#add-years', '#add-months', '#add-weeks', '#add-days'].forEach((selector) => {
     $(selector).addEventListener('input', updateDateResults);
   });
+  $('#biz-include').addEventListener('change', updateDateResults);
   $$('#shift-sign button').forEach((btn) => {
     btn.addEventListener('click', () => {
       state.dates.sign = Number(btn.dataset.sign);
+      persistDateState();
       updateShiftSign();
       updateDateResults();
     });
@@ -1412,7 +1571,7 @@ function initDates() {
     btn.addEventListener('click', () => switchDateTab(btn.dataset.dateTab));
   });
   updateShiftSign();
-  updateDateResults();
+  switchDateTab(state.dates.tab);
 }
 
 function updateShiftSign() {
@@ -1422,9 +1581,13 @@ function updateShiftSign() {
 }
 
 function switchDateTab(tab) {
+  if (!DATE_TABS.includes(tab)) return;
   state.dates.tab = tab;
+  persistDateState();
   $$('[data-date-tab]').forEach((btn) => {
-    btn.classList.toggle('is-active', btn.dataset.dateTab === tab);
+    const active = btn.dataset.dateTab === tab;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-selected', String(active));
   });
   $$('[data-date-panel]').forEach((panel) => {
     panel.hidden = panel.dataset.datePanel !== tab;
@@ -1472,16 +1635,75 @@ function updateDateResults() {
   if (!start) {
     $('#add-result').textContent = '—';
     $('#add-note').textContent = 'Choose a start date.';
-    return;
-  }
-  if (!parts.years && !parts.months && !parts.weeks && !parts.days) {
+  } else if (!parts.years && !parts.months && !parts.weeks && !parts.days) {
     $('#add-result').textContent = formatLongDate(start);
     $('#add-note').textContent = 'No change. Enter years, months, weeks or days.';
-    return;
+  } else {
+    const result = shiftDate(start, parts, state.dates.sign);
+    $('#add-result').textContent = formatLongDate(result);
+    $('#add-note').textContent = `${describeParts(parts, state.dates.sign)} ${state.dates.sign > 0 ? 'to' : 'from'} ${formatLongDate(start)}.`;
   }
-  const result = shiftDate(start, parts, state.dates.sign);
-  $('#add-result').textContent = formatLongDate(result);
-  $('#add-note').textContent = `${describeParts(parts, state.dates.sign)} ${state.dates.sign > 0 ? 'to' : 'from'} ${formatLongDate(start)}.`;
+
+  const birth = parseISODate($('#age-birth').value);
+  const ageOn = parseISODate($('#age-on').value);
+  if (!birth || !ageOn) {
+    $('#age-result').textContent = '—';
+    $('#age-days').textContent = '—';
+    $('#age-weeks').textContent = '—';
+    $('#age-next').textContent = '—';
+    $('#age-note').textContent = 'Choose a birth date and an age date.';
+  } else {
+    const diff = dateDifference(birth, ageOn);
+    if (!diff.forward) {
+      $('#age-result').textContent = '—';
+      $('#age-days').textContent = '—';
+      $('#age-weeks').textContent = '—';
+      $('#age-next').textContent = '—';
+      $('#age-note').textContent = 'The age date is before the birth date.';
+    } else {
+      const years = Math.abs(diff.years);
+      const months = Math.abs(diff.months);
+      const days = Math.abs(diff.days);
+      const pieces = [];
+      if (years) pieces.push(plural(years, 'year'));
+      if (months) pieces.push(plural(months, 'month'));
+      if (days) pieces.push(plural(days, 'day'));
+      const next = nextBirthday(birth, ageOn);
+      $('#age-result').textContent = pieces.length ? pieces.join(', ') : 'Born today';
+      $('#age-days').textContent = formatNumber(diff.totalDays);
+      $('#age-weeks').textContent = formatNumber(diff.totalDays / 7, 4);
+      $('#age-next').textContent = next && next.days === 0 ? 'Today' : formatNumber(next ? next.days : 0);
+      const birthdayText = !next
+        ? ''
+        : next.days === 0
+          ? 'Birthday today.'
+          : `Next birthday: ${formatLongDate(next.date)}.`;
+      $('#age-note').textContent = `Born on ${formatLongDate(birth)}. ${birthdayText}`.trim();
+    }
+  }
+
+  const bizFrom = parseISODate($('#biz-from').value);
+  const bizTo = parseISODate($('#biz-to').value);
+  const includeStart = $('#biz-include').checked;
+  if (!bizFrom || !bizTo) {
+    $('#biz-result').textContent = '—';
+    $('#biz-days').textContent = '—';
+    $('#biz-weekends').textContent = '—';
+    $('#biz-weeks').textContent = '—';
+    $('#biz-note').textContent = 'Choose both dates.';
+  } else {
+    const count = businessDayCount(bizFrom, bizTo, { includeStart });
+    $('#biz-result').textContent = plural(count.businessDays, 'business day');
+    $('#biz-days').textContent = formatNumber(count.calendarDays);
+    $('#biz-weekends').textContent = formatNumber(count.weekendDays);
+    $('#biz-weeks').textContent = formatNumber(count.workWeeks, 3);
+    const span = count.forward
+      ? `${formatLongDate(bizFrom)} → ${formatLongDate(bizTo)}.`
+      : 'The first date is after the second. Counts use the earlier date first.';
+    $('#biz-note').textContent = `${span} Monday to Friday only. ${
+      includeStart ? 'The start date is counted.' : 'The start date is not counted.'
+    } Public holidays are not excluded.`;
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -1514,6 +1736,20 @@ function setMode(mode) {
   if (state.drawer) closeDrawer();
   if (mode !== 'standard') closeMini();
   render();
+}
+
+function sendToConverter() {
+  const value = state.mode === 'programmer' ? Number(state.prog.signed) : activeBasic().value;
+  if (!Number.isFinite(value)) return;
+  state.converter.amount = String(value);
+  const input = $('#conv-from');
+  if (input) input.value = state.converter.amount;
+  persistConverterNow();
+  setMode('converter');
+  if (input) {
+    input.focus();
+    input.select();
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -1701,6 +1937,7 @@ function initShell() {
     window.open(location.href, '_blank', 'popup,width=460,height=820,noopener');
   });
   $('#keep-on-top')?.addEventListener('click', toggleMini);
+  $('#send-to-converter')?.addEventListener('click', sendToConverter);
   initTheme();
 }
 
@@ -1770,6 +2007,7 @@ function initKeyboard() {
     const target = event.target;
     const tag = target && target.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if (document.querySelector('dialog[open]')) return;
 
     if (event.altKey && (event.key === 'ArrowUp' || event.code === 'ArrowUp')) {
       event.preventDefault();
@@ -1909,6 +2147,12 @@ function initKeyboard() {
         event.preventDefault();
         dispatchKey('clear-entry');
         break;
+      case 'a':
+      case 'A':
+        if (programmer) return;
+        event.preventDefault();
+        dispatchKey('ans');
+        break;
       case 'r':
       case 'R':
         if (programmer) return;
@@ -1941,7 +2185,45 @@ function dispatchKey(action, value) {
 /* Start                                                               */
 /* ------------------------------------------------------------------ */
 
+function initShortcuts() {
+  const dialog = $('#shortcuts-dialog');
+  if (!dialog) return;
+
+  const open = () => {
+    if (dialog.open) return;
+    if (state.drawer) closeDrawer();
+    if (typeof dialog.showModal === 'function') dialog.showModal();
+    else dialog.setAttribute('open', '');
+  };
+  const close = () => {
+    if (typeof dialog.close === 'function') dialog.close();
+    else dialog.removeAttribute('open');
+  };
+
+  $('#shortcuts-btn')?.addEventListener('click', open);
+  $('#shortcuts-close')?.addEventListener('click', close);
+  dialog.addEventListener('click', (event) => {
+    if (event.target === dialog) close();
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== '?') return;
+    const target = event.target;
+    const tag = target && target.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) return;
+    event.preventDefault();
+    if (dialog.open) close();
+    else open();
+  });
+}
+
 function init() {
+  const savedAngle = STORE.get('calc.sciAngle', 'DEG');
+  if (ANGLES.includes(savedAngle)) state.sci.angle = savedAngle;
+  const savedWord = STORE.get('calc.progWord', null);
+  if (WORD_SIZES.some((size) => size.id === savedWord)) state.prog.setWord(savedWord);
+  const savedBase = STORE.get('calc.progBase', null);
+  if (BASE_INFO.some((info) => info.base === savedBase)) state.prog.setBase(savedBase);
+
   buildKeys($('#pad-standard'), STD_KEYS, 'standard');
   buildKeys($('#pad-sci-num'), SCI_NUM_KEYS, 'scientific');
   buildKeys($('#pad-sci-fn'), SCI_FN_KEYS, 'scientific');
@@ -1956,6 +2238,7 @@ function init() {
   initKeyboard();
   initPaste();
   initShell();
+  initShortcuts();
   renderMemoryBadges();
 
   const savedMode = STORE.get('calc.mode', 'standard');
@@ -1979,6 +2262,7 @@ function buildProgrammerChrome() {
     btn.append(name, value);
     btn.addEventListener('click', () => {
       state.prog.setBase(info.base);
+      STORE.set('calc.progBase', info.base);
       renderProgrammer();
     });
     baseList.appendChild(btn);
@@ -1993,7 +2277,9 @@ function buildProgrammerChrome() {
     wordSelect.appendChild(option);
   });
   wordSelect.addEventListener('change', () => {
-    state.prog.setWord(Number(wordSelect.value));
+    const word = Number(wordSelect.value);
+    state.prog.setWord(word);
+    STORE.set('calc.progWord', word);
     renderProgrammer();
   });
 
