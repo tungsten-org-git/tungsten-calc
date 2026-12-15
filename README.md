@@ -4,6 +4,7 @@ emoji: 🧮
 colorFrom: blue
 colorTo: indigo
 sdk: static
+license: mit
 app_file: index.html
 pinned: false
 short_description: Graphing, statistics, 3D and 13 converters
