@@ -705,6 +705,8 @@ export class GraphView {
     this.dragPoint = null;
     this.moved = false;
     this.last = null;
+    this.pointers = new Map();
+    this.pinch = null;
     this.ready = false;
     this.frame = 0;
     this.theme = 'dark';
@@ -920,6 +922,22 @@ export class GraphView {
     this.draw();
   }
 
+  getViewState() {
+    return { cx: this.view.cx, cy: this.view.cy, scale: this.view.scale };
+  }
+
+  setViewState(state) {
+    if (!state || typeof state !== 'object') return;
+    if (Number.isFinite(state.cx)) this.view.cx = state.cx;
+    if (Number.isFinite(state.cy)) this.view.cy = state.cy;
+    if (Number.isFinite(state.scale) && state.scale > 0) {
+      this.view.scale = this.clampScale(state.scale);
+    }
+    /* Keep a restored view when the canvas gets its first real size. */
+    this.ready = true;
+    this.draw();
+  }
+
   clampScale(scale) {
     const min = 1e-6;
     const max = 1e6;
@@ -981,6 +999,28 @@ export class GraphView {
     if (event.button !== undefined && event.button !== 0) return;
     const px = event.offsetX;
     const py = event.offsetY;
+    if (typeof this.canvas.setPointerCapture === 'function') {
+      try {
+        this.canvas.setPointerCapture(event.pointerId);
+      } catch {
+        /* the pointer can already be gone */
+      }
+    }
+    this.pointers.set(event.pointerId, { x: px, y: py });
+    if (this.pointers.size === 2) {
+      if (this.dragPoint) {
+        const dragged = this.dragPoint;
+        this.dragPoint = null;
+        if (this.onPointDragEnd) this.onPointDragEnd(dragged);
+      }
+      this.dragging = false;
+      this.moved = true;
+      this.last = null;
+      this.beginPinch();
+      this.canvas.classList.add('is-dragging');
+      return;
+    }
+    if (this.pointers.size > 2) return;
     let best = null;
     let bestDistance = 14 * 14;
     for (const item of this.items) {
@@ -1000,20 +1040,59 @@ export class GraphView {
       this.dragPoint = best;
       this.dragging = false;
       this.moved = false;
-      this.canvas.setPointerCapture(event.pointerId);
       this.canvas.classList.add('is-dragging');
       return;
     }
     this.dragging = true;
     this.moved = false;
     this.last = { x: px, y: py };
-    this.canvas.setPointerCapture(event.pointerId);
     this.canvas.classList.add('is-dragging');
+  }
+
+  beginPinch() {
+    const points = [...this.pointers.values()];
+    if (points.length < 2) {
+      this.pinch = null;
+      return;
+    }
+    const [a, b] = points;
+    this.pinch = {
+      distance: Math.hypot(a.x - b.x, a.y - b.y),
+      midX: (a.x + b.x) / 2,
+      midY: (a.y + b.y) / 2,
+    };
   }
 
   handleMove(event) {
     const px = event.offsetX;
     const py = event.offsetY;
+    if (this.pointers.has(event.pointerId)) {
+      this.pointers.set(event.pointerId, { x: px, y: py });
+    }
+    if (this.pointers.size >= 2) {
+      if (!this.pinch) this.beginPinch();
+      if (!this.pinch) return;
+      const [a, b] = [...this.pointers.values()];
+      const distance = Math.hypot(a.x - b.x, a.y - b.y);
+      const midX = (a.x + b.x) / 2;
+      const midY = (a.y + b.y) / 2;
+      const dx = midX - this.pinch.midX;
+      const dy = midY - this.pinch.midY;
+      if (dx || dy) {
+        this.view.cx -= dx / this.view.scale;
+        this.view.cy += dy / this.view.scale;
+      }
+      const factor =
+        this.pinch.distance > 0 && distance > 0 ? distance / this.pinch.distance : 1;
+      if (Math.abs(factor - 1) > 1e-4) {
+        this.zoom(factor, { x: midX, y: midY });
+      } else if (dx || dy) {
+        this.draw();
+      }
+      this.pinch = { distance, midX, midY };
+      this.moved = true;
+      return;
+    }
     if (this.dragPoint) {
       const point = this.worldAt(px, py);
       if (this.onPointDrag) this.onPointDrag(this.dragPoint, point.x, point.y);
@@ -1035,6 +1114,26 @@ export class GraphView {
   }
 
   handleUp(event, allowPin = true) {
+    const pinching = Boolean(this.pinch) || this.pointers.size >= 2;
+    this.pointers.delete(event.pointerId);
+    if (pinching) allowPin = false;
+    if (this.pointers.size >= 2) {
+      this.beginPinch();
+      return;
+    }
+    if (this.pointers.size === 1) {
+      this.pinch = null;
+      this.dragging = true;
+      this.moved = true;
+      this.dragPoint = null;
+      this.last = { ...this.pointers.values().next().value };
+      this.canvas.classList.remove('is-dragging');
+      if (this.canvas.hasPointerCapture?.(event.pointerId)) {
+        this.canvas.releasePointerCapture(event.pointerId);
+      }
+      return;
+    }
+    this.pinch = null;
     if (this.dragPoint) {
       const dragged = this.dragPoint;
       this.dragPoint = null;

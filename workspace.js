@@ -240,7 +240,7 @@ function themeName() {
 /* ------------------------------------------------------------------ */
 
 export class GraphWorkspace {
-  constructor(graphState) {
+  constructor(graphState, onSave = null) {
     this.model = graphState;
     this.root = null;
     this.graphView = null;
@@ -252,6 +252,8 @@ export class GraphWorkspace {
     this.audio = null;
     this.ticker = null;
     this.resizeTimer = 0;
+    this.onSave = typeof onSave === 'function' ? onSave : null;
+    this.saveTimer = 0;
 
     this.model.items ||= [];
     this.model.sliders ||= [];
@@ -283,12 +285,13 @@ export class GraphWorkspace {
       onAfterRender: (payload) => this.renderKeyPoints(payload),
     });
     this.graphView.setTheme(themeName());
-    if (this.model.items.length === 0) {
+    if (this.model.items.length === 0 && !this.model.restored) {
       this.addItem('x^2', { quiet: true, render: false });
       this.addItem('sin(x)', { quiet: true, render: false });
     }
     this.setPanel(this.model.panel, { silent: true });
     this.setViewMode(this.model.viewMode, { silent: true });
+    if (this.model.view) this.graphView.setViewState(this.model.view);
     this.syncTableInputs();
     this.syncStatsInputs();
     this.applyContrast();
@@ -298,6 +301,19 @@ export class GraphWorkspace {
     this.renderTwoWay();
     this.drawStatChart();
     this.drawDistribution();
+  }
+
+  queueSave() {
+    if (!this.onSave) return;
+    window.clearTimeout(this.saveTimer);
+    this.saveTimer = window.setTimeout(() => this.flushSave(), 350);
+  }
+
+  flushSave() {
+    if (!this.onSave) return;
+    window.clearTimeout(this.saveTimer);
+    this.saveTimer = 0;
+    this.onSave(this.model, this.graphView ? this.graphView.getViewState() : null);
   }
 
   markup() {
@@ -675,6 +691,10 @@ export class GraphWorkspace {
       this.model.distribution.b = this.nodes.distB.value;
       this.drawDistribution();
     });
+
+    for (const type of ['pointerup', 'wheel', 'change', 'input', 'click', 'keyup']) {
+      on(this.root, type, () => this.queueSave(), type === 'wheel' ? { passive: true } : undefined);
+    }
 
     this.bindCanvasKeys();
   }

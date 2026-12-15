@@ -3340,11 +3340,17 @@ body.rail-collapsed .rail {
   font-size: 0.82rem;
 }
 
+.display-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
 .display-action {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  margin-left: auto;
   padding: 3px 8px;
   border: 1px solid var(--line);
   border-radius: 7px;
@@ -3366,6 +3372,36 @@ body.rail-collapsed .rail {
   border-color: rgba(108, 182, 255, 0.45);
   background: var(--accent-soft);
   color: var(--accent);
+}
+
+.display-action--icon {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  justify-content: center;
+}
+
+.display-action--icon svg {
+  width: 13px;
+  height: 13px;
+}
+
+.display-check {
+  visibility: hidden;
+}
+
+.display-action--icon.is-copied {
+  border-color: rgba(108, 182, 255, 0.55);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.display-action--icon.is-copied .display-copy {
+  visibility: hidden;
+}
+
+.display-action--icon.is-copied .display-check {
+  visibility: visible;
 }
 
 .mem-btn--ans {

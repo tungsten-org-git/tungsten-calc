@@ -1,4 +1,5 @@
 <!doctype html>
+<!-- Copyright (c) 2026 tungsten-fern. MIT License. See LICENSE. -->
 <html lang="en">
 <head>
   <meta charset="utf-8" />
@@ -114,10 +115,20 @@
             <span id="display-mode">Standard</span>
             <span class="display-angle" id="display-angle" hidden>DEG</span>
             <span class="display-flags" id="display-flags" hidden></span>
-            <button class="display-action" id="send-to-converter" type="button" title="Use this value in the converter">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h13l-3.5-3.5"/><path d="M20 16H7l3.5 3.5"/></svg>
-              <span>Convert</span>
-            </button>
+            <div class="display-actions">
+              <button class="display-action display-action--icon" id="copy-result" type="button" title="Copy result (Ctrl+C)" aria-label="Copy result" aria-keyshortcuts="Control+C">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path class="display-copy" d="M9 9h10a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V10a1 1 0 0 1 1-1z"/>
+                  <path class="display-copy" d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>
+                  <path class="display-check" d="M4 12.5 9 17l11-11"/>
+                </svg>
+              </button>
+              <button class="display-action" id="send-to-converter" type="button" title="Use this value in the converter">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h13l-3.5-3.5"/><path d="M20 16H7l3.5 3.5"/></svg>
+                <span>Convert</span>
+              </button>
+            </div>
+            <span class="sr-only" id="copy-status" role="status" aria-live="polite"></span>
           </div>
           <div class="expr" id="expr">&nbsp;</div>
           <div class="value" id="value" aria-live="polite">0</div>
@@ -353,6 +364,7 @@
           <div class="shortcut-row"><dt><kbd>Alt</kbd> + <kbd>↑</kbd></dt><dd>Compact window, in Standard mode</dd></div>
           <div class="shortcut-row"><dt><kbd>Ctrl</kbd> + <kbd>H</kbd></dt><dd>Open history</dd></div>
           <div class="shortcut-row"><dt><kbd>Ctrl</kbd> + <kbd>V</kbd></dt><dd>Paste and evaluate an expression</dd></div>
+          <div class="shortcut-row"><dt><kbd>Ctrl</kbd> + <kbd>C</kbd></dt><dd>Copy the result when no text is selected</dd></div>
           <div class="shortcut-row"><dt><kbd>?</kbd></dt><dd>Open this list</dd></div>
           <div class="shortcut-row"><dt><kbd>Esc</kbd></dt><dd>Close a panel, or clear the display</dd></div>
         </dl>
@@ -393,6 +405,7 @@
         <h3>Graph</h3>
         <dl class="shortcut-list">
           <div class="shortcut-row"><dt>Arrow keys</dt><dd>Pan, or orbit a 3D plot</dd></div>
+          <div class="shortcut-row"><dt>Two-finger pinch</dt><dd>Zoom a 2D plot on a touch screen</dd></div>
           <div class="shortcut-row"><dt><kbd>+</kbd> <kbd>−</kbd></dt><dd>Zoom in and out</dd></div>
           <div class="shortcut-row"><dt><kbd>F</kbd></dt><dd>Fit the view to the curves</dd></div>
           <div class="shortcut-row"><dt><kbd>S</kbd></dt><dd>Square the axes</dd></div>

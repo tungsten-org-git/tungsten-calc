@@ -86,6 +86,149 @@ function readConverterState() {
   };
 }
 
+const GRAPH_PANELS = ['expressions', 'table', 'stats', 'distribution'];
+const GRAPH_ITEM_LIMIT = 50;
+
+function graphText(value, limit) {
+  return typeof value === 'string' ? value.slice(0, limit) : '';
+}
+
+function graphNumber(value, fallback, min, max) {
+  if (!Number.isFinite(value)) return fallback;
+  return Math.min(max, Math.max(min, value));
+}
+
+function normalizeGraphView(view) {
+  if (!view || typeof view !== 'object') return null;
+  if (!Number.isFinite(view.cx) || !Number.isFinite(view.cy) || !Number.isFinite(view.scale)) return null;
+  if (view.scale <= 0) return null;
+  return {
+    cx: view.cx,
+    cy: view.cy,
+    scale: graphNumber(view.scale, 40, 1e-6, 1e6),
+  };
+}
+
+function normalizeGraphParams(params) {
+  if (!params || typeof params !== 'object' || Array.isArray(params)) return {};
+  const cleaned = {};
+  for (const [kind, bucket] of Object.entries(params).slice(0, 20)) {
+    if (!bucket || typeof bucket !== 'object' || Array.isArray(bucket)) continue;
+    const values = {};
+    for (const [name, value] of Object.entries(bucket).slice(0, 20)) {
+      if (typeof value === 'string') values[name] = value.slice(0, 40);
+      else if (Number.isFinite(value)) values[name] = value;
+    }
+    cleaned[kind.slice(0, 40)] = values;
+  }
+  return cleaned;
+}
+
+function normalizeGraphModel(model) {
+  const source = model && typeof model === 'object' ? model : {};
+  const items = (Array.isArray(source.items) ? source.items : [])
+    .filter((item) => item && typeof item.input === 'string' && item.input.trim())
+    .slice(0, GRAPH_ITEM_LIMIT)
+    .map((item, index) => ({
+      id: Number.isFinite(item.id) ? item.id : index + 1,
+      input: item.input.trim().slice(0, 400),
+      color: typeof item.color === 'string' ? item.color.slice(0, 40) : '#6cb6ff',
+      visible: item.visible !== false,
+      width: graphNumber(item.width, 2.1, 0.5, 12),
+      opacity: graphNumber(item.opacity, 1, 0, 1),
+      dash: typeof item.dash === 'string' ? item.dash.slice(0, 20) : 'solid',
+      label: graphText(item.label, 80).trim(),
+      fillOpacity: graphNumber(item.fillOpacity, 0.22, 0, 1),
+    }));
+  let nextId = Number.isFinite(source.nextId) && source.nextId > 0 ? Math.floor(source.nextId) : 1;
+  for (const item of items) nextId = Math.max(nextId, item.id + 1);
+
+  const sliders = (Array.isArray(source.sliders) ? source.sliders : [])
+    .filter(
+      (slider) =>
+        slider &&
+        typeof slider.name === 'string' &&
+        /^[a-zA-Z][a-zA-Z0-9_]*$/.test(slider.name),
+    )
+    .slice(0, GRAPH_ITEM_LIMIT)
+    .map((slider) => ({
+      name: slider.name.slice(0, 12).toLowerCase(),
+      min: Number.isFinite(slider.min) ? slider.min : -10,
+      max: Number.isFinite(slider.max) ? slider.max : 10,
+      step: Number.isFinite(slider.step) && slider.step > 0 ? slider.step : 0.1,
+      value: Number.isFinite(slider.value) ? slider.value : 1,
+      auto: Boolean(slider.auto),
+    }));
+
+  const table = source.table && typeof source.table === 'object' ? source.table : {};
+  const stats = source.stats && typeof source.stats === 'object' ? source.stats : {};
+  const distribution =
+    source.distribution && typeof source.distribution === 'object' ? source.distribution : {};
+  const twoWay = source.twoWay && typeof source.twoWay === 'object' ? source.twoWay : {};
+
+  return {
+    items,
+    sliders,
+    nextId,
+    angle: source.angle === 'deg' ? 'deg' : 'rad',
+    complex: Boolean(source.complex),
+    panel: GRAPH_PANELS.includes(source.panel) ? source.panel : 'expressions',
+    viewMode: source.viewMode === '3d' ? '3d' : '2d',
+    contrast: Boolean(source.contrast),
+    showFeatures: source.showFeatures !== false,
+    showIntersections: source.showIntersections !== false,
+    table: {
+      x: typeof table.x === 'string' ? table.x.slice(0, 4000) : '1, 2, 3, 4, 5',
+      y: typeof table.y === 'string' ? table.y.slice(0, 4000) : '2, 4, 6, 8, 10',
+      show: Boolean(table.show),
+    },
+    stats: {
+      a: typeof stats.a === 'string' ? stats.a.slice(0, 4000) : '1, 2, 3, 4, 5, 6',
+      b: typeof stats.b === 'string' ? stats.b.slice(0, 4000) : '2, 4, 6, 8, 10, 12',
+      p: typeof stats.p === 'string' ? stats.p.slice(0, 40) : '0.5',
+      chart: ['histogram', 'dotplot', 'boxplot'].includes(stats.chart)
+        ? stats.chart
+        : 'histogram',
+    },
+    distribution: {
+      kind: graphText(distribution.kind, 40) || 'normal',
+      mode: distribution.mode === 'cdf' ? 'cdf' : 'pdf',
+      a: distribution.a === null || distribution.a === undefined ? null : String(distribution.a).slice(0, 40),
+      b: distribution.b === null || distribution.b === undefined ? null : String(distribution.b).slice(0, 40),
+      params: normalizeGraphParams(distribution.params),
+    },
+    twoWay: {
+      data:
+        typeof twoWay.data === 'string'
+          ? twoWay.data.slice(0, 6000)
+          : 'Red, Small\nRed, Large\nBlue, Small\nBlue, Small\nGreen, Large',
+    },
+  };
+}
+
+function readGraphState() {
+  const saved = STORE.get('calc.graph', null);
+  if (!saved || saved.version !== 1 || !saved.model) return null;
+  const model = normalizeGraphModel(saved.model);
+  model.restored = true;
+  model.view = normalizeGraphView(saved.view);
+  return model;
+}
+
+function saveGraph(model, view) {
+  try {
+    const payload = {
+      version: 1,
+      model: normalizeGraphModel(model),
+      view: normalizeGraphView(view),
+    };
+    if (JSON.stringify(payload).length > 300000) return;
+    STORE.set('calc.graph', payload);
+  } catch {
+    /* the graph still works when storage is blocked */
+  }
+}
+
 async function copyText(text) {
   const value = String(text);
   try {
@@ -110,6 +253,31 @@ async function copyText(text) {
   } catch {
     return false;
   }
+}
+
+let copyTimer = 0;
+
+async function copyResult() {
+  const text = ($('#value')?.textContent || '').trim();
+  const button = $('#copy-result');
+  const status = $('#copy-status');
+  const announce = (message) => {
+    if (!status) return;
+    status.textContent = '';
+    window.setTimeout(() => {
+      status.textContent = message;
+    }, 20);
+  };
+  if (!text || ui.error) {
+    announce('Nothing to copy');
+    return;
+  }
+  const ok = await copyText(text);
+  announce(ok ? 'Result copied' : 'Copy failed');
+  if (!ok) return;
+  button?.classList.add('is-copied');
+  window.clearTimeout(copyTimer);
+  copyTimer = window.setTimeout(() => button?.classList.remove('is-copied'), 1400);
 }
 
 function formatAge(savedAt) {
@@ -207,7 +375,7 @@ const state = {
     },
   },
   dates: readDateState(),
-  graph: { items: [], sliders: [], nextId: 1 },
+  graph: readGraphState() || { items: [], sliders: [], nextId: 1 },
 };
 
 const ui = { error: '', lastFocus: null };
@@ -1714,7 +1882,7 @@ function ensureGraph() {
   if (!graphWorkspace) {
     const root = $('#graph-workspace');
     if (!root) return;
-    graphWorkspace = new GraphWorkspace(state.graph);
+    graphWorkspace = new GraphWorkspace(state.graph, saveGraph);
     graphWorkspace.mount(root);
   }
   graphWorkspace.resize();
@@ -1730,6 +1898,7 @@ function initGraph() {
 
 function setMode(mode) {
   if (!MODES[mode]) mode = 'standard';
+  if (state.mode === 'graph' && mode !== 'graph') graphWorkspace?.flushSave();
   state.mode = mode;
   STORE.set('calc.mode', mode);
   ui.error = '';
@@ -1938,6 +2107,8 @@ function initShell() {
   });
   $('#keep-on-top')?.addEventListener('click', toggleMini);
   $('#send-to-converter')?.addEventListener('click', sendToConverter);
+  $('#copy-result')?.addEventListener('click', copyResult);
+  window.addEventListener('pagehide', () => graphWorkspace?.flushSave());
   initTheme();
 }
 
@@ -2037,6 +2208,14 @@ function initKeyboard() {
 
     if (event.ctrlKey || event.metaKey) {
       const key = event.key.toLowerCase();
+      if (key === 'c' && !event.shiftKey && !event.altKey && MODES[state.mode].pane === 'calc') {
+        const selection = window.getSelection();
+        if (!selection || selection.isCollapsed) {
+          event.preventDefault();
+          copyResult();
+        }
+        return;
+      }
       if (key === 'h') {
         event.preventDefault();
         openDrawer('history');
