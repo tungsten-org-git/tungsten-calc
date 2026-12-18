@@ -1,5 +1,5 @@
 // Tungsten Calculator service worker: offline app shell.
-const CACHE_VERSION = 'tungsten-calc-v1.0.1';
+const CACHE_VERSION = 'tungsten-calc-v1.0.0';
 const APP_SHELL = [
   './',
   './index.html',

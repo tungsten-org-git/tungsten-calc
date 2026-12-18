@@ -3848,12 +3848,3 @@ body.lite-mode .pane-calc { max-width: 560px; margin: 0 auto; }
   .topbar .chip-btn__label { display: none; }
   .topbar .chip-btn { padding: 0 0.52rem; }
 }
-@media (max-width: 640px) {
-  .topbar__brand { display: none; }
-  .topbar #keep-on-top,
-  .topbar #top-new-window,
-  .topbar #top-memory,
-  .topbar #shortcuts-btn { display: none; }
-  .topbar__title { flex: 1 1 auto; min-width: 0; }
-  .topbar__actions { flex: none; }
-}
