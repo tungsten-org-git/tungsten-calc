@@ -34,6 +34,14 @@ import {
   businessDayCount,
   nextBirthday,
 } from './dates.js';
+import {
+  backupSectionHtml,
+  icon,
+  mountBackupControls,
+  openModal,
+  wireOfflineDownload,
+  wireOfflinePill,
+} from './shell.js';
 
 /* ------------------------------------------------------------------ */
 /* Helpers                                                             */
@@ -2395,7 +2403,93 @@ function initShortcuts() {
   });
 }
 
+/* ------------------------------------------------------------------ */
+/* Tungsten shell: settings, backup and lite mode                      */
+/* ------------------------------------------------------------------ */
+
+function collectCalcState() {
+  const saved = {};
+  try {
+    for (let index = 0; index < localStorage.length; index += 1) {
+      const key = localStorage.key(index);
+      if (key && key.startsWith('calc.')) saved[key] = localStorage.getItem(key);
+    }
+  } catch {
+    /* storage can be blocked */
+  }
+  return saved;
+}
+
+function clearCalcState() {
+  try {
+    const keys = [];
+    for (let index = 0; index < localStorage.length; index += 1) {
+      const key = localStorage.key(index);
+      if (key && key.startsWith('calc.')) keys.push(key);
+    }
+    keys.forEach((key) => localStorage.removeItem(key));
+  } catch {
+    /* storage can be blocked */
+  }
+}
+
+function applyCalcState(next) {
+  clearCalcState();
+  if (next && typeof next === 'object') {
+    Object.entries(next).forEach(([key, value]) => {
+      if (!key.startsWith('calc.') || typeof value !== 'string') return;
+      try {
+        localStorage.setItem(key, value);
+      } catch {
+        /* ignore quota errors */
+      }
+    });
+  }
+  location.reload();
+}
+
+function openSettings() {
+  const lite = new URLSearchParams(location.search).get('mode') === 'lite';
+  openModal({
+    title: 'Settings',
+    html: `<section class="settings-section">
+      <h3>${icon('info')} Calculator</h3>
+      <p class="settings-about">Tungsten Calculator runs fully in your browser. Standard, scientific, graphing, programmer, date and converter modes share one local workspace.</p>
+      <div class="settings-links">
+        ${lite
+          ? '<button type="button" class="btn btn--secondary btn--sm" data-open-full>Open full calculator</button>'
+          : '<a class="btn btn--secondary btn--sm" href="?mode=lite">Open Lite mode</a>'}
+      </div>
+    </section>
+    ${backupSectionHtml()}`,
+    onMount(modal) {
+      modal.querySelector('[data-open-full]')?.addEventListener('click', () => {
+        location.href = location.pathname;
+      });
+      mountBackupControls(modal, {
+        app: 'calc',
+        label: 'Tungsten Calculator',
+        getState: collectCalcState,
+        applyState: applyCalcState,
+        onReset: () => {
+          clearCalcState();
+          location.reload();
+        },
+      });
+    },
+  });
+}
+
 function init() {
+  const liteMode = new URLSearchParams(location.search).get('mode') === 'lite';
+  if (liteMode) document.body.classList.add('lite-mode');
+  wireOfflinePill();
+  wireOfflineDownload({ file: '../version-b/index.html', app: 'calc' });
+  $('#settingsBtn')?.addEventListener('click', openSettings);
+  if (!window.__TUNGSTEN_SINGLE_FILE__ && 'serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  }
+
   const savedAngle = STORE.get('calc.sciAngle', 'DEG');
   if (ANGLES.includes(savedAngle)) state.sci.angle = savedAngle;
   const savedWord = STORE.get('calc.progWord', null);
@@ -2421,7 +2515,7 @@ function init() {
   renderMemoryBadges();
 
   const savedMode = STORE.get('calc.mode', 'standard');
-  setMode(MODES[savedMode] ? savedMode : 'standard');
+  setMode(liteMode ? 'standard' : (MODES[savedMode] ? savedMode : 'standard'));
   renderMiniButton();
 }
 

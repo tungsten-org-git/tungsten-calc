@@ -1,7 +1,7 @@
 // calc.js — calculation engine. No DOM code here.
 // All UI code lives in app.js.
 
-import Decimal from './vendor/decimal.mjs';
+import Decimal from '../vendor/decimal.mjs';
 
 export class CalcError extends Error {
   constructor(message) {

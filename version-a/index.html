@@ -1,0 +1,437 @@
+<!doctype html>
+<!-- Copyright (c) 2026 tungsten-fern. MIT License. See LICENSE. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="description" content="Tungsten Calculator is a browser calculator with standard, scientific, graphing, programmer, date and converter modes. No install and no API key." />
+  <meta name="theme-color" content="#0d1016" />
+  <title>Tungsten Calculator</title>
+  <script>
+    try {
+      const savedTheme = JSON.parse(localStorage.getItem('calc.theme') || 'null');
+      if (savedTheme === 'light' || savedTheme === 'dark') document.documentElement.dataset.theme = savedTheme;
+    } catch {
+      /* ignored */
+    }
+  </script>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="icons/favicon.svg" />
+  <link rel="apple-touch-icon" href="icons/icon.svg" />
+  <link rel="stylesheet" href="css/tokens.css" />
+  <link rel="stylesheet" href="css/base.css" />
+  <link rel="stylesheet" href="css/shell.css" />
+  <link rel="stylesheet" href="css/components.css" />
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <button class="icon-btn rail-toggle" id="rail-toggle" type="button" aria-label="Toggle navigation menu" aria-expanded="true" title="Menu">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+    </button>
+    <a class="topbar__brand" href="./">Tungsten Calculator</a>
+    <div class="topbar__title">
+      <span id="mode-title">Standard</span>
+      <span id="mode-sub" class="topbar__sub">Basic arithmetic</span>
+    </div>
+    <div class="topbar__actions">
+      <button class="chip" id="keep-on-top" type="button" title="Compact window (Alt+Up)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="13" height="11" rx="2"/><path d="M8 20h8M12 16v4"/><path d="M19 3l2 2-4 4-2-2z"/></svg>
+        <span>Keep on top</span>
+      </button>
+      <button class="chip" id="top-new-window" type="button" title="Open a new Tungsten Calculator window">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="12" height="14" rx="2"/><path d="M9 3h12v12M21 3l-8 8"/></svg>
+        <span>New window</span>
+      </button>
+      <button class="chip" id="top-history" type="button" title="History (Ctrl+H)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.8 12a8.2 8.2 0 1 0 2.4-5.8"/><path d="M3.5 4.5V9H8"/><path d="M12 7.8v4.4l3 1.8"/></svg>
+        <span>History</span>
+      </button>
+      <button class="chip" id="top-memory" type="button" title="Memory">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg>
+        <span>Memory</span>
+      </button>
+      <button class="chip chip--keys" id="shortcuts-btn" type="button" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts" aria-haspopup="dialog" aria-controls="shortcuts-dialog">
+        <span class="chip-keys-mark" aria-hidden="true">?</span>
+        <span class="chip-keys-label">Keys</span>
+      </button>
+      <span id="net-pill" class="net-pill" role="status" title="Connection status">
+        <span data-net-icon></span>
+        <span class="net-pill__online-label">Online</span>
+        <span class="net-pill__offline-label">Offline</span>
+      </span>
+      <button class="chip-btn" data-shell="offline-html" type="button" title="Download the single-file offline app">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5v11"/><path d="m7.5 10.5 4.5 4.5 4.5-4.5"/><path d="M4.5 19.5h15"/></svg>
+        <span class="chip-btn__label">Offline HTML</span>
+      </button>
+      <button class="chip" id="theme-toggle" type="button" title="Switch light and dark mode" aria-label="Switch light and dark mode">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+        <span>Light</span>
+      </button>
+      <button class="icon-btn" id="settingsBtn" type="button" aria-label="Settings" title="Settings">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.9 2.9l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.9-2.9l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.9-2.9l.1.1a1.7 1.7 0 0 0 1.9.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.9 2.9l-.1.1a1.7 1.7 0 0 0-.3 1.9v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+      </button>
+    </div>
+  </header>
+  <div class="app">
+    <aside class="rail">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">=</span>
+        <span class="brand-text">Tungsten Calculator</span>
+      </div>
+
+      <nav class="mode-nav" aria-label="Tungsten Calculator modes">
+        <button class="mode-btn is-active" data-mode="standard" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2.5" width="14" height="19" rx="3"/><path d="M8.5 7h7"/><path d="M8.7 11.5h.01M12 11.5h.01M15.3 11.5h.01M8.7 15.5h.01M12 15.5h.01M15.3 15.5h.01"/><path d="M8.7 19h6.6"/></svg>
+          <span>Standard</span>
+        </button>
+        <button class="mode-btn" data-mode="scientific" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 14l4 5 5-13 2.5 9H21"/><path d="M17 4h4"/></svg>
+          <span>Scientific</span>
+        </button>
+        <button class="mode-btn" data-mode="graph" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V4"/><path d="M4 20h16"/><path d="M7 17c2.2-1 1.4-9 5-9s2.4 8 6 2"/></svg>
+          <span>Graphing</span>
+        </button>
+        <button class="mode-btn" data-mode="programmer" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7l-5 5 5 5"/><path d="M16 7l5 5-5 5"/><path d="M13.5 4l-3 16"/></svg>
+          <span>Programmer</span>
+        </button>
+        <button class="mode-btn" data-mode="date" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="16" rx="3"/><path d="M8 3v4M16 3v4M3.5 10h17"/><path d="M8 14h.01M12 14h.01M16 14h.01M8 17.5h.01M12 17.5h.01"/></svg>
+          <span>Date</span>
+        </button>
+        <button class="mode-btn" data-mode="converter" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h13l-3.5-3.5"/><path d="M20 16H7l3.5 3.5"/></svg>
+          <span>Converter</span>
+        </button>
+      </nav>
+
+      <div class="rail-tools">
+        <button class="tool-btn" id="rail-history" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.8 12a8.2 8.2 0 1 0 2.4-5.8"/><path d="M3.5 4.5V9H8"/><path d="M12 7.8v4.4l3 1.8"/></svg>
+          <span>History</span>
+        </button>
+        <button class="tool-btn" id="rail-memory" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg>
+          <span>Memory</span>
+          <span class="badge" data-mem-badge>0</span>
+        </button>
+      </div>
+
+      <p class="rail-note" id="rail-note">No install. Runs in the browser.</p>
+    </aside>
+
+    <main class="main">
+      <section class="pane pane-calc" data-pane="calc">
+        <div class="display-card">
+          <div class="display-meta">
+            <span class="dot" aria-hidden="true"></span>
+            <span id="display-mode">Standard</span>
+            <span class="display-angle" id="display-angle" hidden>DEG</span>
+            <span class="display-flags" id="display-flags" hidden></span>
+            <div class="display-actions">
+              <button class="display-action display-action--icon" id="copy-result" type="button" title="Copy result (Ctrl+C)" aria-label="Copy result" aria-keyshortcuts="Control+C">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path class="display-copy" d="M9 9h10a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V10a1 1 0 0 1 1-1z"/>
+                  <path class="display-copy" d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>
+                  <path class="display-check" d="M4 12.5 9 17l11-11"/>
+                </svg>
+              </button>
+              <button class="display-action" id="send-to-converter" type="button" title="Use this value in the converter">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h13l-3.5-3.5"/><path d="M20 16H7l3.5 3.5"/></svg>
+                <span>Convert</span>
+              </button>
+            </div>
+            <span class="sr-only" id="copy-status" role="status" aria-live="polite"></span>
+          </div>
+          <div class="expr" id="expr">&nbsp;</div>
+          <div class="value" id="value" aria-live="polite">0</div>
+        </div>
+
+        <div class="prog-head" id="prog-head" hidden>
+          <div class="base-list" id="base-list"></div>
+          <label class="word-field">
+            <span>Word size</span>
+            <span class="select-wrap select-wrap--small">
+              <select id="word-size"></select>
+            </span>
+          </label>
+        </div>
+
+        <div class="bit-grid" id="bit-grid" hidden></div>
+
+        <div class="mem-row" id="mem-row">
+          <button class="mem-btn" data-action="mem-clear" type="button" title="Memory clear (Ctrl+L)">MC</button>
+          <button class="mem-btn" data-action="mem-recall" type="button" title="Memory recall (Ctrl+R)">MR</button>
+          <button class="mem-btn" data-action="mem-add" type="button" title="Memory add (Ctrl+P)">M+</button>
+          <button class="mem-btn" data-action="mem-sub" type="button" title="Memory subtract (Ctrl+Q)">M−</button>
+          <button class="mem-btn" data-action="mem-store" type="button" title="Memory store (Ctrl+M)">MS</button>
+          <button class="mem-btn mem-btn--ans" id="ans-btn" data-action="ans" type="button" title="Last answer (A)">Ans</button>
+        </div>
+
+        <div class="pad" id="pad-standard" aria-label="Tungsten Calculator keypad"></div>
+
+        <div class="pad pad-sci" id="pad-scientific" hidden>
+          <div class="pad-grid" id="pad-sci-fn" aria-label="Scientific functions"></div>
+          <div class="pad-grid" id="pad-sci-num" aria-label="Number keypad"></div>
+        </div>
+
+        <div class="prog-extra" id="prog-extra" aria-label="More bitwise operations"></div>
+        <div class="pad pad-programmer" id="pad-programmer" hidden aria-label="Programmer keypad"></div>
+      </section>
+
+      <section class="pane pane-graph" data-pane="graph" hidden>
+        <div id="graph-workspace" class="graph-workspace"></div>
+      </section>
+
+      <section class="pane pane-converter" data-pane="converter" hidden>
+        <div class="card">
+          <div class="cat-scroll" id="cat-list" role="tablist" aria-label="Conversion category"></div>
+          <div class="conv">
+            <div class="conv-row">
+              <span class="conv-label">From</span>
+              <input id="conv-from" class="conv-input" inputmode="decimal" autocomplete="off" spellcheck="false" value="1" aria-labelledby="conv-from-label" />
+              <span class="select-wrap">
+                <select id="conv-from-unit" aria-label="Convert from unit"></select>
+              </span>
+            </div>
+            <div class="conv-mid">
+              <span class="conv-hint" id="conv-hint">Length</span>
+              <button class="swap-btn" id="conv-swap" type="button" title="Swap units" aria-label="Swap units">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v14l-3.5-3.5M17 20V6l3.5 3.5"/></svg>
+              </button>
+            </div>
+            <div class="conv-row">
+              <span class="conv-label">To</span>
+              <output id="conv-to" class="conv-input conv-output" aria-live="polite">100</output>
+              <span class="select-wrap">
+                <select id="conv-to-unit" aria-label="Convert to unit"></select>
+              </span>
+            </div>
+          </div>
+          <p class="conv-compare" id="conv-compare"></p>
+          <div class="conv-notes" id="conv-notes" aria-live="polite" hidden>
+            <h2 class="conv-notes-title">Currency notes</h2>
+            <ul class="conv-notes-list" id="conv-notes-list"></ul>
+          </div>
+          <div class="conv-foot">
+            <span class="rate-note" id="rate-note"></span>
+            <button class="link-btn" id="rate-refresh" type="button" hidden>Refresh rates</button>
+          </div>
+        </div>
+        <p class="pane-note">Unit conversion works offline. Currency, crypto and stock prices are cached, so the last saved prices remain available when a live source fails. Stock quotes may be delayed.</p>
+      </section>
+
+      <section class="pane pane-date" data-pane="date" hidden>
+        <div class="tabs" role="tablist" aria-label="Date calculation">
+          <button class="tab is-active" data-date-tab="diff" role="tab" aria-selected="true" type="button">Difference</button>
+          <button class="tab" data-date-tab="add" role="tab" aria-selected="false" type="button">Add or subtract</button>
+          <button class="tab" data-date-tab="age" role="tab" aria-selected="false" type="button">Age</button>
+          <button class="tab" data-date-tab="business" role="tab" aria-selected="false" type="button">Business days</button>
+        </div>
+
+        <div class="card" data-date-panel="diff">
+          <div class="date-inputs">
+            <label class="field">
+              <span>From</span>
+              <input type="date" id="diff-from" min="0001-01-01" />
+            </label>
+            <label class="field">
+              <span>To</span>
+              <input type="date" id="diff-to" min="0001-01-01" />
+            </label>
+          </div>
+          <div class="date-result">
+            <div class="big-result" id="diff-ymd">0 days</div>
+            <div class="date-stats">
+              <div class="stat"><span class="stat-value" id="diff-days">0</span><span class="stat-label">Total days</span></div>
+              <div class="stat"><span class="stat-value" id="diff-weeks">0</span><span class="stat-label">Total weeks</span></div>
+              <div class="stat"><span class="stat-value" id="diff-months">0</span><span class="stat-label">Full months</span></div>
+            </div>
+            <p class="date-note" id="diff-note"></p>
+          </div>
+        </div>
+
+        <div class="card" data-date-panel="add" hidden>
+          <div class="date-inputs">
+            <label class="field">
+              <span>Start date</span>
+              <input type="date" id="add-date" />
+            </label>
+            <div class="segmented" id="shift-sign" role="group" aria-label="Add or subtract">
+              <button type="button" data-sign="1" class="is-active">Add</button>
+              <button type="button" data-sign="-1">Subtract</button>
+            </div>
+          </div>
+          <div class="shift-grid">
+            <label class="field"><span>Years</span><input type="number" id="add-years" min="0" max="2000" step="1" value="0" inputmode="numeric" /></label>
+            <label class="field"><span>Months</span><input type="number" id="add-months" min="0" max="2000" step="1" value="0" inputmode="numeric" /></label>
+            <label class="field"><span>Weeks</span><input type="number" id="add-weeks" min="0" max="2000" step="1" value="0" inputmode="numeric" /></label>
+            <label class="field"><span>Days</span><input type="number" id="add-days" min="0" max="2000" step="1" value="0" inputmode="numeric" /></label>
+          </div>
+          <div class="date-result">
+            <div class="big-result" id="add-result">—</div>
+            <p class="date-note" id="add-note"></p>
+          </div>
+        </div>
+
+        <div class="card" data-date-panel="age" hidden>
+          <div class="date-inputs">
+            <label class="field">
+              <span>Birth date</span>
+              <input type="date" id="age-birth" min="0001-01-01" />
+            </label>
+            <label class="field">
+              <span>Age on</span>
+              <input type="date" id="age-on" min="0001-01-01" />
+            </label>
+          </div>
+          <div class="date-result">
+            <div class="big-result" id="age-result">—</div>
+            <div class="date-stats">
+              <div class="stat"><span class="stat-value" id="age-days">—</span><span class="stat-label">Total days</span></div>
+              <div class="stat"><span class="stat-value" id="age-weeks">—</span><span class="stat-label">Total weeks</span></div>
+              <div class="stat"><span class="stat-value" id="age-next">—</span><span class="stat-label">Days to birthday</span></div>
+            </div>
+            <p class="date-note" id="age-note"></p>
+          </div>
+        </div>
+
+        <div class="card" data-date-panel="business" hidden>
+          <div class="date-inputs">
+            <label class="field">
+              <span>From</span>
+              <input type="date" id="biz-from" min="0001-01-01" />
+            </label>
+            <label class="field">
+              <span>To</span>
+              <input type="date" id="biz-to" min="0001-01-01" />
+            </label>
+          </div>
+          <label class="check-field"><input type="checkbox" id="biz-include" /> Count the start date</label>
+          <div class="date-result">
+            <div class="big-result" id="biz-result">—</div>
+            <div class="date-stats">
+              <div class="stat"><span class="stat-value" id="biz-days">—</span><span class="stat-label">Days counted</span></div>
+              <div class="stat"><span class="stat-value" id="biz-weekends">—</span><span class="stat-label">Weekend days</span></div>
+              <div class="stat"><span class="stat-value" id="biz-weeks">—</span><span class="stat-label">Work weeks</span></div>
+            </div>
+            <p class="date-note" id="biz-note"></p>
+          </div>
+        </div>
+      </section>
+
+      <footer class="site-footer" role="contentinfo">
+        <div class="footer-brand">
+          <span class="brand-mark" aria-hidden="true">=</span>
+          <span>Tungsten Calculator</span>
+        </div>
+        <p class="footer-credit">
+          <span class="credit-made">Built by <strong>tungsten-fern</strong></span>
+          <span class="footer-sep" aria-hidden="true">·</span>
+          <a href="https://x.com/tungstenfern" target="_blank" rel="noopener noreferrer">X: https://x.com/tungstenfern</a>
+          <span class="footer-sep" aria-hidden="true">·</span>
+          <span class="credit-contact">contact: <a href="mailto:contact.enforced387@passinbox.com">contact.enforced387@passinbox.com</a></span>
+        </p>
+      </footer>
+    </main>
+  </div>
+
+  <div class="scrim" id="scrim"></div>
+  <aside class="drawer" id="drawer" aria-hidden="true" aria-labelledby="drawer-title">
+    <div class="drawer-head">
+      <h2 id="drawer-title">History</h2>
+      <button class="icon-btn" id="drawer-close" type="button" aria-label="Close panel">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <div class="drawer-body">
+      <ul class="list" id="history-list"></ul>
+      <p class="empty" id="history-empty">Nothing yet. Your calculations will appear here.</p>
+      <ul class="list" id="memory-list" hidden></ul>
+      <p class="empty" id="memory-empty" hidden>Memory is empty. Press MS to store the value on screen.</p>
+    </div>
+    <div class="drawer-foot">
+      <div class="drawer-foot-row">
+        <button class="ghost-btn" id="drawer-copy" type="button">Copy all</button>
+        <button class="danger-btn" id="drawer-clear" type="button">Clear history</button>
+      </div>
+      <span class="sr-only" id="drawer-copy-status" role="status"></span>
+    </div>
+  </aside>
+
+  <dialog class="shortcuts" id="shortcuts-dialog" aria-labelledby="shortcuts-title">
+    <div class="shortcuts-head">
+      <div>
+        <h2 id="shortcuts-title">Keyboard shortcuts</h2>
+        <p>Shortcuts work when the cursor is not in a text field.</p>
+      </div>
+      <button class="icon-btn" id="shortcuts-close" type="button" aria-label="Close keyboard shortcuts">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <div class="shortcuts-body">
+      <section class="shortcut-group">
+        <h3>Anywhere</h3>
+        <dl class="shortcut-list">
+          <div class="shortcut-row"><dt><kbd>Alt</kbd> + <kbd>1</kbd>…<kbd>6</kbd></dt><dd>Switch mode</dd></div>
+          <div class="shortcut-row"><dt><kbd>Alt</kbd> + <kbd>↑</kbd></dt><dd>Compact window, in Standard mode</dd></div>
+          <div class="shortcut-row"><dt><kbd>Ctrl</kbd> + <kbd>H</kbd></dt><dd>Open history</dd></div>
+          <div class="shortcut-row"><dt><kbd>Ctrl</kbd> + <kbd>V</kbd></dt><dd>Paste and evaluate an expression</dd></div>
+          <div class="shortcut-row"><dt><kbd>Ctrl</kbd> + <kbd>C</kbd></dt><dd>Copy the result when no text is selected</dd></div>
+          <div class="shortcut-row"><dt><kbd>?</kbd></dt><dd>Open this list</dd></div>
+          <div class="shortcut-row"><dt><kbd>Esc</kbd></dt><dd>Close a panel, or clear the display</dd></div>
+        </dl>
+      </section>
+      <section class="shortcut-group">
+        <h3>Standard and Scientific</h3>
+        <dl class="shortcut-list">
+          <div class="shortcut-row"><dt><kbd>0</kbd>–<kbd>9</kbd>, <kbd>.</kbd> or <kbd>,</kbd></dt><dd>Enter a number</dd></div>
+          <div class="shortcut-row"><dt><kbd>+</kbd> <kbd>−</kbd> <kbd>*</kbd> <kbd>/</kbd></dt><dd>Operators</dd></div>
+          <div class="shortcut-row"><dt><kbd>Enter</kbd> or <kbd>=</kbd></dt><dd>Calculate</dd></div>
+          <div class="shortcut-row"><dt><kbd>Backspace</kbd></dt><dd>Delete the last digit</dd></div>
+          <div class="shortcut-row"><dt><kbd>Delete</kbd></dt><dd>Clear the entry</dd></div>
+          <div class="shortcut-row"><dt><kbd>r</kbd></dt><dd>One over x</dd></div>
+          <div class="shortcut-row"><dt><kbd>q</kbd></dt><dd>x squared</dd></div>
+          <div class="shortcut-row"><dt><kbd>@</kbd></dt><dd>Square root</dd></div>
+          <div class="shortcut-row"><dt><kbd>a</kbd></dt><dd>Last answer</dd></div>
+          <div class="shortcut-row"><dt><kbd>^</kbd> <kbd>(</kbd> <kbd>)</kbd> <kbd>%</kbd></dt><dd>Scientific operators</dd></div>
+        </dl>
+      </section>
+      <section class="shortcut-group">
+        <h3>Memory</h3>
+        <dl class="shortcut-list">
+          <div class="shortcut-row"><dt><kbd>Ctrl</kbd> + <kbd>M</kbd></dt><dd>Store the display value</dd></div>
+          <div class="shortcut-row"><dt><kbd>Ctrl</kbd> + <kbd>R</kbd></dt><dd>Recall the first value</dd></div>
+          <div class="shortcut-row"><dt><kbd>Ctrl</kbd> + <kbd>P</kbd></dt><dd>Add the display value</dd></div>
+          <div class="shortcut-row"><dt><kbd>Ctrl</kbd> + <kbd>Q</kbd></dt><dd>Subtract the display value</dd></div>
+          <div class="shortcut-row"><dt><kbd>Ctrl</kbd> + <kbd>L</kbd></dt><dd>Clear memory</dd></div>
+        </dl>
+      </section>
+      <section class="shortcut-group">
+        <h3>Programmer</h3>
+        <dl class="shortcut-list">
+          <div class="shortcut-row"><dt><kbd>0</kbd>–<kbd>9</kbd>, <kbd>A</kbd>–<kbd>F</kbd></dt><dd>Enter digits in the current base</dd></div>
+          <div class="shortcut-row"><dt><kbd>Enter</kbd> <kbd>Backspace</kbd> <kbd>Delete</kbd></dt><dd>Calculate, delete a digit, clear the entry</dd></div>
+        </dl>
+      </section>
+      <section class="shortcut-group">
+        <h3>Graph</h3>
+        <dl class="shortcut-list">
+          <div class="shortcut-row"><dt>Arrow keys</dt><dd>Pan, or orbit a 3D plot</dd></div>
+          <div class="shortcut-row"><dt>Two-finger pinch</dt><dd>Zoom a 2D plot on a touch screen</dd></div>
+          <div class="shortcut-row"><dt><kbd>+</kbd> <kbd>−</kbd></dt><dd>Zoom in and out</dd></div>
+          <div class="shortcut-row"><dt><kbd>F</kbd></dt><dd>Fit the view to the curves</dd></div>
+          <div class="shortcut-row"><dt><kbd>S</kbd></dt><dd>Square the axes</dd></div>
+          <div class="shortcut-row"><dt><kbd>0</kbd></dt><dd>Reset the view</dd></div>
+        </dl>
+      </section>
+    </div>
+    <p class="shortcuts-foot">Press <kbd>?</kbd> to open this list. <kbd>Esc</kbd> closes it.</p>
+  </dialog>
+
+  <div id="modal-root"></div>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

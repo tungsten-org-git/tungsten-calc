@@ -1,0 +1,13 @@
+{
+  "name": "Tungsten Calculator",
+  "short_name": "Calculator",
+  "description": "Browser calculator with standard, scientific, graphing, programmer, date and converter modes.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0b0e14",
+  "theme_color": "#0b0e14",
+  "icons": [
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

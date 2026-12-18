@@ -12,36 +12,74 @@ short_description: Graphing, statistics, 3D and 13 converters
 
 # Tungsten Calculator
 
-Tungsten Calculator is the optimized multi-file build of a browser-only
-calculator. It has six modes: Standard, Scientific, Graphing, Programmer, Date
-and Convert. Convert contains 13 tools, including fiat, crypto and stocks with
-cached offline prices.
+A fast, browser-only calculator with six modes: **Standard, Scientific, Graphing, Programmer, Date and Converter**. Converter includes 13 tools (length, mass, temperature, data, time, fiat, crypto, stocks and more) with cached offline prices.
 
-- No backend and no API key.
+- **Live (Version A, PWA):** https://tungsten-org-tungsten-calc.static.hf.space/
+- **Lite mode:** https://tungsten-org-tungsten-calc.static.hf.space/?mode=lite — compact single-pane calculator, no separate app.
+- **Single-file offline build (Version B):** [`version-b/index.html`](version-b/index.html) — open from `file://`, no network needed.
+
+## Features
+
+- No backend, no account and no API key.
 - 32 significant digits with decimal.js.
 - Dark and light themes, keyboard and numpad support.
 - Compact "Keep on Top" view and new-window support.
-- Desmos-style graphing: implicit, parametric and polar curves, inequalities,
-  restrictions, piecewise functions, key points, intersections, labels, line
-  styles, RGB/HSV colours, Zoom Fit and Zoom Square.
-- Tables, two-way tables, regressions, statistics, histograms, dot plots, box
-  plots and probability distributions.
+- Desmos-style graphing: implicit, parametric and polar curves, inequalities, restrictions, piecewise functions, key points, intersections, labels, line styles, RGB/HSV colours, Zoom Fit and Zoom Square.
+- Tables, two-way tables, regressions, statistics, histograms, dot plots, box plots and probability distributions.
 - 3D surfaces, curves, points and vectors.
-- Complex mode, auto sliders, draggable points, `->` actions with a ticker,
-  Web Audio curve sonification, ARIA labels and high contrast.
-- Offline cache with a last-updated note for prices.
-
-This is the optimized multi-file version. The single-file version is
-[Tungsten Calculator Lite](https://huggingface.co/spaces/tungsten-org/tungsten-calc-lite).
-
-Files: `index.html`, `styles.css`, nine app modules and `vendor/decimal.mjs`.
+- Complex mode, auto sliders, draggable points, `->` actions with a ticker, Web Audio curve sonification, ARIA labels and high contrast.
+- Offline PWA with a service worker, plus a "Download Offline HTML" button that saves the complete single-file app.
 
 Yahoo stock data is unofficial and may be delayed or unavailable.
 
-## License
+## Backup contract
 
-MIT. See [LICENSE](LICENSE).
+Settings → Backup & reset exports one JSON file shared by every Tungsten app:
 
-## Built by
+```json
+{ "app": "tungsten-calc", "version": 1, "state": { "calc.theme": "\"dark\"", "...": "..." } }
+```
 
-Built by **tungsten-fern** — X: [https://x.com/tungstenfern](https://x.com/tungstenfern) — contact: [**contact.enforced387@passinbox.com**](mailto:contact.enforced387@passinbox.com)
+Import restores all `calc.*` local keys; Reset erases them and reloads.
+
+## Run locally
+
+```bash
+# Version A (PWA) — any static server
+cd version-a && python3 -m http.server 8080
+
+# Version B — no server needed
+open version-b/index.html
+```
+
+## Build Version B
+
+```bash
+node scripts/build-single.mjs
+```
+
+The shared build script bundles `version-a/js/app.js` with esbuild, inlines all CSS, and writes `version-b/index.html`. Set `ESBUILD_BIN` to use a local esbuild binary; otherwise it runs `npx esbuild@0.25.10`.
+
+## Structure
+
+```
+version-a/          PWA source of truth
+  index.html
+  css/              tokens, base, shell, components, styles
+  js/               app modules (shell.js and backup.js are shared)
+  vendor/           decimal.mjs
+  icons/            favicon and app icon
+  manifest.json
+  sw.js
+version-b/          generated single-file build
+scripts/            build-single.mjs
+build.config.json
+```
+
+## Design
+
+Part of the Tungsten suite. Shared design tokens, 48px top bar, offline status pill, theme toggle and backup contract come from [`tungsten-shell`](https://huggingface.co/spaces/tungsten-org/tungsten-shell).
+
+Built by **Tungsten Fern** — X: [@TungstenFern](https://x.com/TungstenFern) — contact: **contact.enforced387@passinbox.com**
+
+MIT License.
