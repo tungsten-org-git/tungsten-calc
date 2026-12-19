@@ -2454,7 +2454,7 @@ function openSettings() {
     title: 'Settings',
     html: `<section class="settings-section">
       <h3>${icon('info')} Calculator</h3>
-      <p class="settings-about">Tungsten Calculator runs fully in your browser. Standard, scientific, graphing, programmer, date and converter modes share one local workspace.</p>
+      <p class="settings-about">Tungsten Calculator runs fully in your browser. Standard, scientific, graphing, programmer, date and converter modes share one local workspace. Zero runtime CDN dependencies: no external scripts, styles or fonts load at runtime.</p>
       <div class="settings-links">
         ${lite
           ? '<button type="button" class="btn btn--secondary btn--sm" data-open-full>Open full calculator</button>'
