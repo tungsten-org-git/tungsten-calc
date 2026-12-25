@@ -17,7 +17,7 @@ A fast, browser-only calculator with six modes: **Standard, Scientific, Graphing
 **Zero runtime CDN dependencies.** No external scripts, styles or fonts load at runtime. Live currency, crypto and stock prices are optional data fetches; cached prices keep the converter working offline. One anonymous page-open count goes to our suite counter (no cookies, no IDs).
 
 - **Live (Version A, PWA):** https://tungsten-org-tungsten-calc.static.hf.space/
-- **Suite site (same app):** https://tungsten-suite-p2h5ie.freebuff.site/calc/
+- **Suite site (same app):** https://tungsten-suite.tungsten-org.workers.dev/calc/
 - **Lite mode:** https://tungsten-org-tungsten-calc.static.hf.space/?mode=lite — compact single-pane calculator, no separate app.
 - **Single-file offline build (Version B):** [`version-b/index.html`](version-b/index.html) — open from `file://`, no network needed.
 
