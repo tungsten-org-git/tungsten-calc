@@ -9,6 +9,8 @@ import {
   ANGLES,
   evaluateExpression,
 } from './calc.js';
+import './install.js';
+import { trackEvent, trackPageView } from './metrics.js';
 import {
   getCategory,
   getUnit,
@@ -981,6 +983,11 @@ function recordHistory(engine, numeric) {
   state.history.unshift({ expression: entry.expression, result: entry.result, value });
   state.history = state.history.slice(0, HISTORY_LIMIT);
   STORE.set('calc.history', state.history);
+  if (!window.__tungstenCalcTask) {
+    window.__tungstenCalcTask = true;
+    trackEvent('task_done');
+    try { window.dispatchEvent(new Event('tungsten:task-done')); } catch (error) { /* install hint is optional */ }
+  }
   if (state.drawer === 'history') renderDrawer();
 }
 
@@ -2481,6 +2488,7 @@ function openSettings() {
 }
 
 function init() {
+  trackPageView();
   const liteMode = new URLSearchParams(location.search).get('mode') === 'lite';
   if (liteMode) document.body.classList.add('lite-mode');
   wireOfflinePill();

@@ -1,5 +1,5 @@
 // Tungsten Calculator service worker: offline app shell.
-const CACHE_VERSION = 'tungsten-calc-v1.0.0';
+const CACHE_VERSION = 'tungsten-calc-v1.0.1';
 const APP_SHELL = [
   './',
   './index.html',
@@ -22,7 +22,9 @@ const APP_SHELL = [
   './js/workspace.js',
   './vendor/decimal.mjs',
   './icons/favicon.svg',
-  './icons/icon.svg'
+  './icons/icon.svg',
+  './js/metrics.js',
+  './js/install.js'
 ];
 
 self.addEventListener('install', (event) => {

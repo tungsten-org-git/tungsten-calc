@@ -14,9 +14,10 @@ short_description: Graphing, statistics, 3D and 13 converters
 
 A fast, browser-only calculator with six modes: **Standard, Scientific, Graphing, Programmer, Date and Converter**. Converter includes 13 tools (length, mass, temperature, data, time, fiat, crypto, stocks and more) with cached offline prices.
 
-**Zero runtime CDN dependencies.** No external scripts, styles or fonts load at runtime. Live currency, crypto and stock prices are optional data fetches; cached prices keep the converter working offline.
+**Zero runtime CDN dependencies.** No external scripts, styles or fonts load at runtime. Live currency, crypto and stock prices are optional data fetches; cached prices keep the converter working offline. One anonymous page-open count goes to our suite counter (no cookies, no IDs).
 
 - **Live (Version A, PWA):** https://tungsten-org-tungsten-calc.static.hf.space/
+- **Suite site (same app):** https://tungsten-suite-p2h5ie.freebuff.site/calc/
 - **Lite mode:** https://tungsten-org-tungsten-calc.static.hf.space/?mode=lite — compact single-pane calculator, no separate app.
 - **Single-file offline build (Version B):** [`version-b/index.html`](version-b/index.html) — open from `file://`, no network needed.
 
